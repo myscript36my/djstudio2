@@ -453,7 +453,7 @@ var UI = (function () {
   }
   function startList(loader, label) {
     libLoader = loader; libNext = null; renderLib(null, label || 'Betöltés…');
-    loader(null).then(function (r) { if (libLoader !== loader) return; libNext = r.next; renderLib(r.items); }).catch(function (e) { renderLib(null, 'Hiba: ' + e.message + ' – ellenőrizd az internetet.'); });
+    loader(null).then(function (r) { if (libLoader !== loader) return; libNext = r.next; if (!r.items.length) renderLib(null, 'Üres – itt nincs mit mutatni (privát tartalomhoz jelentkezz be a 👤 Profil fülön).'); else renderLib(r.items); }).catch(function (e) { renderLib(null, 'Hiba: ' + netErr(e)); });
   }
   var moreBusy = false;
   $('#libList').addEventListener('scroll', function () {
@@ -465,23 +465,41 @@ var UI = (function () {
   $('#qGo').onclick = doSearch;
   $('#q').addEventListener('keydown', function (e) { if (e.keyCode === 13) doSearch(); });
   var DEFAULT_PROFILE = 'https://on.soundcloud.com/IksJix2hoZMxvHOaxx';
-  function getUser() { var u = store('user'); if (u) return Promise.resolve(u); return SC.resolveProfile(DEFAULT_PROFILE).then(function (us) { var x = { id: us.id, name: us.username, permalink: us.permalink }; store('user', x); return x; }); }
+  function getUser() { var u = store('user'); if (u) return Promise.resolve(u); return SC.resolveProfile(DEFAULT_PROFILE).then(function (us) { var x = userRec(us); store('user', x); return x; }); }
+  function userRec(us, me) { return { id: us.id, name: us.username, permalink: us.permalink, avatar: us.avatar_url, followers: us.followers_count, me: !!me }; }
+  function netErr(e) { var m = e && e.message ? e.message : String(e); return /Failed to fetch|NetworkError|TypeError/.test(m) ? 'Nincs kapcsolat a SoundClouddal – ellenőrizd az internetet' : m === 'HTTP 404' ? 'Nem található' : m; }
   function showLikes() { setTab('likes'); renderLib(null, 'Kedvelt számok betöltése…'); getUser().then(function (u) { startList(SC.lister('/users/' + u.id + '/track_likes?limit=50', SC.likeTrack), u.name + ' kedvelt számai…' + (u.me ? '' : ' (a saját fiókodhoz: 👤 Profil → Bejelentkezés)')); }).catch(function () { showProfile('Az alapértelmezett profilt nem sikerült megnyitni. Jelentkezz be, vagy add meg a felhasználóneved.'); }); }
   /* 👤 profile: own account (login) or any public profile – tracks, likes, playlists, reposts, feed */
   function showProfile(msg) {
     setTab('profile'); var u = store('user'), logged = SC.hasToken(); libItems = []; libLoader = null; libNext = null;
+    if (!u && !msg) { renderLib(null, 'Profil betöltése…'); getUser().then(function () { showProfile(); }, function (e) { showProfile('A profil nem tölthető be: ' + netErr(e) + '. Írd be a neved vagy a profil linkjét.'); }); return; }
     var canLogin = !!(window.AndroidBridge && AndroidBridge.scLogin);
     var h = '<div class="prof">' +
       '<div class="profHead">' + (u && u.avatar ? '<img src="' + esc(u.avatar) + '">' : '<div class="ph"></div>') +
-      '<div class="c1"><div class="pn">' + esc(u ? u.name : 'Nincs profil kiválasztva') + '</div><div class="a">' + (logged ? '🔐 Bejelentkezve a saját fiókodba' : u ? 'Nyilvános profil (bejelentkezés nélkül csak a nyilvános dolgok látszanak)' : '') + '</div></div>' +
+      '<div class="c1"><div class="pn">' + esc(u ? u.name : 'Nincs profil kiválasztva') + '</div><div class="a">' + (u && u.permalink ? 'soundcloud.com/' + esc(u.permalink) + ' · ' : '') + (logged ? '🔐 Bejelentkezve a saját fiókodba' : u ? 'nyilvános profil (bejelentkezés nélkül csak a nyilvános dolgok látszanak)' : '') + '</div></div>' +
       (logged ? '<button class="sb" id="pOut">Kijelentkezés</button>' : canLogin ? '<button class="sb pri" id="pIn2">🔐 Bejelentkezés a SoundCloudba</button>' : '') + '</div>' +
       (msg ? '<div class="msg">' + esc(msg) + '</div>' : '') +
       (u ? '<div class="profBtns"><button class="sb" data-p="likes">♥ Kedveltek</button><button class="sb" data-p="tracks">🎵 Saját számok</button><button class="sb" data-p="lists">📃 Lejátszási listák</button><button class="sb" data-p="plikes">⭐ Kedvelt listák</button><button class="sb" data-p="reposts">🔁 Repostok</button>' + (logged ? '<button class="sb" data-p="feed">📰 Hírfolyam</button>' : '') + '</div>' : '') +
-      '<div class="profSet"><input class="txt" id="pIn" placeholder="más profil: felhasználónév vagy soundcloud.com/... link"><button class="sb" id="pSave">Megnyitás</button></div>' +
+      '<div class="profSet"><input class="txt" id="pIn" placeholder="profil keresése: név, felhasználónév vagy soundcloud.com/... link"><button class="sb pri" id="pSave">🔍 Keresés</button></div><div id="pRes"></div>' +
       (canLogin && !logged ? '<p class="hintl" style="padding:0 4px">Bejelentkezéssel a privát kedvelések, privát számok és listák is elérhetők. A Google-gombos belépés beágyazott oldalon nem működik – használd az e-mail + jelszó belépést (Google-fiókhoz a SoundCloud beállításaiban jelszót is megadhatsz).</p>' : '') +
       '</div>';
     $('#libList').innerHTML = h;
-    var save = function () { var v = $('#pIn').value.trim(); if (!v) return; renderLib(null, 'Profil keresése…'); SC.resolveProfile(v).then(function (us) { store('user', { id: us.id, name: us.username, permalink: us.permalink, avatar: us.avatar_url }); toast('Profil: ' + us.username); showProfile(); }).catch(function (e) { showProfile('Hiba: ' + e.message); }); };
+    var pick = function (us) { store('user', userRec(us, SC.hasToken() && u && u.me && u.id === us.id)); toast('Profil: ' + us.username); showProfile(); };
+    var save = function () {
+      var v = $('#pIn').value.trim(); if (!v) return; var box = $('#pRes'); box.innerHTML = '<div class="msg">Keresés…</div>';
+      var isLink = /soundcloud\.com|^https?:/.test(v) || /^[a-z0-9_-]+$/.test(v);
+      var direct = isLink ? SC.resolveProfile(v) : Promise.reject(new Error('név'));
+      direct.then(pick).catch(function () {
+        SC.api('/search/users?q=' + encodeURIComponent(v) + '&limit=20').then(function (d) {
+          var us = (d.collection || []);
+          if (!us.length) { box.innerHTML = '<div class="msg">Nincs ilyen nevű profil. Próbáld a profil linkjével (SoundCloud app → profil → Megosztás → Link másolása).</div>'; return; }
+          box.innerHTML = '<div class="msg" style="padding:4px 6px">Melyik a tiéd?</div>' + us.map(function (x, i) {
+            return '<div class="lr" data-u="' + i + '">' + (x.avatar_url ? '<img src="' + esc(x.avatar_url) + '">' : '<div class="ph"></div>') + '<span class="c1"><div>' + esc(x.username) + '</div><div class="a">soundcloud.com/' + esc(x.permalink) + ' · ' + (x.followers_count || 0) + ' követő · ' + (x.track_count || 0) + ' szám' + (x.city ? ' · ' + esc(x.city) : '') + '</div></span></div>';
+          }).join('');
+          $$('#pRes [data-u]').forEach(function (row) { row.onclick = function () { pick(us[+row.getAttribute('data-u')]); }; });
+        }).catch(function (e) { box.innerHTML = '<div class="msg">Hiba: ' + esc(netErr(e)) + '</div>'; });
+      });
+    };
     $('#pSave').onclick = save; $('#pIn').addEventListener('keydown', function (e) { if (e.keyCode === 13) save(); });
     if ($('#pIn2')) $('#pIn2').onclick = function () { SC.login(); toast('Jelentkezz be – utána az ablak magától bezárul', 3500); };
     if ($('#pOut')) $('#pOut').onclick = function () { SC.logout(); toast('Kijelentkezve'); showProfile(); };

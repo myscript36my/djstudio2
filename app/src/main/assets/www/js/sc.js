@@ -197,7 +197,7 @@ var SC = (function () {
 
   window.SC_onLogin = function (tok) {
     setToken(tok);
-    me().then(function (u) { store('user', { id: u.id, name: u.username, permalink: u.permalink, avatar: u.avatar_url, me: true }); if (window.UI && UI.onScLogin) UI.onScLogin(u); })
+    me().then(function (u) { store('user', { id: u.id, name: u.username, permalink: u.permalink, avatar: u.avatar_url, followers: u.followers_count, me: true }); if (window.UI && UI.onScLogin) UI.onScLogin(u); })
       .catch(function (e) { if (window.UI) UI.toast('Bejelentkezés sikertelen: ' + e.message, 4000); });
   };
   return { setToken: setToken, hasToken: function () { return !!TOKEN; }, me: me, login: login, logout: logout, playlistTracks: playlistTracks, streamTrack: streamTrack,
