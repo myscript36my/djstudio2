@@ -46,13 +46,13 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 /**
- * DJ Studio 3.0 – a full-screen WebView host for the bundled web app.
+ * DJ Studio 2.7 – a full-screen WebView host for the bundled web app.
  * Works from Android 5.0 (API 21) up to Android 16 (API 36): predictive back, edge-to-edge,
  * display cutouts, resizable windows / foldables, background playback (foreground service),
  * native USB-MIDI (API 23+), mix recording to Downloads, renderer-crash recovery.
  */
 public class MainActivity extends Activity {
-    static final String VERSION = "3.0";
+    static final String VERSION = "2.7";
     private static final int FILE_REQ = 42;
     private static final int PERM_REQ = 43;
     private static final int MIC_REQ = 44;

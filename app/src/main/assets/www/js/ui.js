@@ -1,7 +1,8 @@
-/* DJ Studio 3.0 – touch UI for Android phones and tablets */
+/* DJ Studio 2.7 – touch UI for Android phones and tablets */
 var UI = (function () {
   var E = Engine, DK = E.decks;
   var LET = ['A', 'B', 'C', 'D'], COL = ['#00c3ff', '#ff8a00', '#38d838', '#e040fb'];
+  var SEGC = { intro: '#3d8bff', build: '#ffd23d', drop: '#ff3d6e', groove: '#ff9a3d', break: '#9b6bff', outro: '#3dc9ff' };
   var HOTC = ['#28e214', '#e6282c', '#ff8a00', '#ffe014', '#00c3ff', '#7070ff', '#ff4fd8', '#ffffff'];
   var BEATS = [1 / 16, 1 / 8, 0.25, 0.5, 0.75, 1, 2, 4, 8], BEATL = ['1/16', '1/8', '1/4', '1/2', '3/4', '1', '2', '4', '8'];
   var RANGES = [0.06, 0.10, 0.16, 0.5], JUMPS = [1, 2, 4, 8, 16, 32], COLORS = ['filter', 'space', 'dubecho', 'sweep', 'noise', 'crush'];
@@ -285,7 +286,9 @@ var UI = (function () {
     if (sig === r.ovSig) return; r.ovSig = sig;
     var g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     if (!D.an || !r.ovImg) return;
-    g.drawImage(r.ovImg, 0, 0); g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 0, px, H);
+    g.drawImage(r.ovImg, 0, 0);
+    if (D.an.segs) D.an.segs.forEach(function (sg) { g.fillStyle = SEGC[sg.t] || '#555'; g.fillRect(sg.s / dur * W, H - Math.max(2, H * 0.12), Math.max(1, (sg.e - sg.s) / dur * W - 1), Math.max(2, H * 0.12)); });
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, 0, px, H);
     if (D.loop) { g.fillStyle = D.loopOn ? 'rgba(60,220,60,.4)' : 'rgba(150,150,150,.3)'; g.fillRect(D.loop.s / dur * W, 0, Math.max(3, (D.loop.e - D.loop.s) / dur * W), H); }
     for (var h = 0; h < 8; h++) if (D.hot[h] != null) { g.fillStyle = HOTC[h]; g.fillRect(D.hot[h] / dur * W, 0, 3, H * 0.4); }
     g.fillStyle = '#ff8a00'; g.fillRect(D.cue / dur * W, H * 0.6, 3, H * 0.4);
@@ -328,7 +331,7 @@ var UI = (function () {
       var empty = !D.buf && !loading[d]; if (deckEl[d]._e !== empty) { deckEl[d]._e = empty; deckEl[d].classList.toggle('isEmpty', empty); }
       setText(r.bpm, D.an ? D.bpmNow().toFixed(1) : '–');
       var pc = D.pitch * 100; setText(r.pct, (pc >= 0 ? '+' : '') + pc.toFixed(1) + '%');
-      var cam = D.camelotNow(); setText(r.key, D.an ? cam + (D.keyShift ? (D.keyShift > 0 ? ' +' : ' ') + D.keyShift : '') : '–');
+      var cam = D.camelotNow(); setText(r.key, D.an ? cam + (D.keyShift ? (D.keyShift > 0 ? ' +' : ' ') + D.keyShift : '') + (D.an.energy ? ' · E' + D.an.energy : '') : '–');
       var ref = DK[sel] !== D ? DK[sel] : m, kc = D.an && ref && ref.an && ref !== D ? (E.compat(cam, ref.camelotNow()) ? '#3e3' : '#e66') : '#7fd';
       if (r.key._c !== kc) { r.key._c = kc; r.key.style.color = kc; }
       var rem = D.duration() - D.pos(); setText(r.tm, D.buf ? '-' + fmt(rem) : '0:00');
@@ -490,7 +493,7 @@ var UI = (function () {
       if (run.stop) return; if (i >= q.length) { anaRun = null; btnEl.textContent = '⚡ Lista elemzése'; toast('Elemzés kész'); return; }
       var t = q[i++], id = meta(t).id; btnEl.textContent = '■ ' + i + '/' + q.length;
       (t.local ? readFile(t.file) : SC.download(t).then(function (r) { return r.data; })).then(function (ab) { return E.decode(ab); }).then(function (buf) { return Analysis.analyze(buf); })
-        .then(function (an) { analyzed[id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: t.full_duration } }; store('analyzed', analyzed); renderLib(); })
+        .then(function (an) { analyzed[id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud, energy: an.energy, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: t.full_duration } }; store('analyzed', analyzed); renderLib(); })
         .catch(function () {}).then(function () { setTimeout(next, 250); });
     })();
   };
@@ -529,9 +532,11 @@ var UI = (function () {
       .then(function (x) {
         var buf = x[0], an = x[1]; if (D.playing) throw new Error('A deck közben elindult');
         m.dur = buf.duration; D.load(buf, m, an); D.keyLock = S.mt === '1'; D.applyShift(); restoreMem(D);
+        // MI hot cues from the song structure (only when the track has no saved cues): 1 intro · 2 first drop · 3 break · 4 outro
+        if (an.segs && !D.hot.some(function (x) { return x != null; })) { D.hot[0] = an.mixIn != null ? an.mixIn : null; D.hot[1] = an.drop; D.hot[2] = an.brk; D.hot[3] = an.outro; }
         if (S.ag === '1' && an.loud != null) D.setVal('trim', clamp(-10 - an.loud, -12, 12) / 12);
         prerenderOverview(d); Wave.prewarm(an, S.theme, Wave.ZOOMS[S.zoomI], D.pos()); invalidate();
-        analyzed[m.id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: m.dur * 1000 } };
+        analyzed[m.id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud, energy: an.energy, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: m.dur * 1000 } };
         store('analyzed', analyzed);
         stat[d] = ''; r.tt.textContent = m.title; r.ta.textContent = m.artist; renderLibMarks();
         if (!E.masterDeck()) E.electMaster();

@@ -1,4 +1,6 @@
-/* Track analysis: 3-band waveform, BPM + beatgrid, musical key (Camelot) */
+/* Track analysis (DJ Studio 2.7 Pro analyzer): 3-band waveform, BPM + confidence, downbeat-aligned beatgrid,
+ * musical key (Camelot) + confidence, energy 1–10, song structure (intro / build / drop / break / outro),
+ * mix-in / mix-out points for the AI automix. */
 var Analysis = (function () {
   var SR = 11025, WF_RATE = 300, OFPS = 100;
   function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
@@ -97,7 +99,7 @@ var Analysis = (function () {
     // analyse middle 70% (skip intro/outro) for period estimation
     var a = Math.floor(n * 0.15), b = Math.floor(n * 0.85); if (b - a < fps * 20) { a = 0; b = n; }
     var seg = f.subarray(a, b);
-    var minBpm = 70, maxBpm = 190, cands = [];
+    var minBpm = 70, maxBpm = 200, cands = [];
     for (var bpm = minBpm; bpm <= maxBpm; bpm += 0.5) {
       var p = 60 * fps / bpm, s = bestPhase(seg, p).score;
       cands.push([bpm, s]);
@@ -106,8 +108,8 @@ var Analysis = (function () {
     var best = null, bs = -1;
     cands.forEach(function (c) {
       var bpm = c[0], s = c[1];
-      var w = (bpm >= 85 && bpm <= 175) ? 1 : 0.75;
-      if (bpm > 150) w *= 0.97;
+      var w = (bpm >= 85 && bpm <= 182) ? 1 : 0.75; // up to hard techno tempos
+      if (bpm > 165) w *= 0.97;
       var sc = s * w;
       if (sc > bs) { bs = sc; best = bpm; }
     });
@@ -118,7 +120,9 @@ var Analysis = (function () {
       if (pr > rs) { rs = pr; rb = x; }
     }
     // half-tempo check: prefer double tempo if it explains the onsets nearly as well
-    if (rb * 2 <= 180) {
+    var mean = 0; cands.forEach(function (c) { mean += c[1]; }); mean /= cands.length || 1;
+    var conf = Math.max(0, Math.min(1, (bs / (mean + 1e-9) - 1.15) / 1.4));
+    if (rb * 2 <= 182) {
       var sx = bestPhase(seg, 60 * fps / rb).score, s2 = bestPhase(seg, 60 * fps / (rb * 2)).score;
       if (s2 >= sx * 0.88) rb = rb * 2;
     }
@@ -129,7 +133,7 @@ var Analysis = (function () {
     var first = ph / fps;
     while (first - 60 / rb > -0.001) first -= 60 / rb;
     if (first < 0) first += 60 / rb;
-    return { bpm: rb, grid0: first };
+    return { bpm: rb, grid0: first, conf: conf };
   }
 
   /* ---- key ---- */
@@ -164,36 +168,111 @@ var Analysis = (function () {
     var s = 0, sa = 0, sb = 0; for (i = 0; i < 12; i++) { var x = a[i] - ma, y = b[i] - mb; s += x * y; sa += x * x; sb += y * y; }
     return s / Math.sqrt(sa * sb + 1e-12);
   }
+  var TMAJ = [5, 2, 3.5, 2, 4.5, 4, 2, 4.5, 2, 3.5, 1.5, 4], TMIN = [5, 2, 3.5, 4.5, 2, 4, 2, 4.5, 3.5, 2, 1.5, 4];
+  function prof(a, b) { var sa = 0, sb = 0, i, o = []; for (i = 0; i < 12; i++) { sa += a[i]; sb += b[i]; } for (i = 0; i < 12; i++) o.push(a[i] / sa + b[i] / sb); return o; }
+  var PMAJ = prof(MAJ, TMAJ), PMIN = prof(MIN, TMIN);
   function key(r) {
-    var d = r.getChannelData(3), N = 8192, frames = 140, chroma = new Float64Array(12);
+    var d = r.getChannelData(3), lo = r.getChannelData(0), N = 8192, frames = 260, chroma = new Float64Array(12);
     var a = Math.floor(d.length * 0.05), b = d.length - N - Math.floor(d.length * 0.05);
     if (b <= a) { a = 0; b = Math.max(1, d.length - N); }
     var win = new Float32Array(N); for (var i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
     var binPc = new Int8Array(N / 2), binW = new Float32Array(N / 2);
     for (i = 1; i < N / 2; i++) {
-      var fr = i * SR / N; if (fr < 60 || fr > 2200) { binPc[i] = -1; continue; }
+      var fr = i * SR / N; if (fr < 50 || fr > 3500) { binPc[i] = -1; continue; }
       var midi = 69 + 12 * Math.log(fr / 440) / Math.LN2, nm = Math.round(midi);
-      if (Math.abs(midi - nm) > 0.35) { binPc[i] = -1; continue; }
-      binPc[i] = ((nm % 12) + 12) % 12; binW[i] = (1 - Math.abs(midi - nm) * 2) * (fr < 260 ? 2.5 : 1);
+      if (Math.abs(midi - nm) > 0.4) { binPc[i] = -1; continue; }
+      binPc[i] = ((nm % 12) + 12) % 12; binW[i] = (1 - Math.abs(midi - nm) * 1.5) * (fr < 120 ? 1.6 : fr < 600 ? 1.3 : fr < 1600 ? 1 : 0.6);
     }
-    var re = new Float32Array(N), im = new Float32Array(N);
+    var re = new Float32Array(N), im = new Float32Array(N), mag = new Float32Array(N / 2);
     for (var fI = 0; fI < frames; fI++) {
       var o = Math.floor(a + (b - a) * fI / (frames - 1 || 1));
       if (o + N > d.length) break;
       for (i = 0; i < N; i++) { re[i] = d[o + i] * win[i]; im[i] = 0; }
       fft(re, im);
+      for (i = 1; i < N / 2; i++) mag[i] = Math.sqrt(re[i] * re[i] + im[i] * im[i]);
+      // spectral whitening + peak picking: tonal peaks count, broadband drums/noise do not
       var fc = new Float64Array(12), tot = 0;
-      for (i = 1; i < N / 2; i++) { if (binPc[i] < 0) continue; var mag = Math.sqrt(re[i] * re[i] + im[i] * im[i]) * binW[i]; fc[binPc[i]] += mag; tot += mag; }
+      for (i = 3; i < N / 2 - 3; i++) {
+        if (binPc[i] < 0) continue;
+        var m = mag[i]; if (m < mag[i - 1] || m < mag[i + 1]) continue;
+        var loc = 0; for (var q = -12; q <= 12; q++) { var qi = i + q; if (qi > 0 && qi < N / 2) loc += mag[qi]; } loc /= 25;
+        var w2 = m / (loc + 1e-9) - 1.4; if (w2 <= 0) continue;
+        var v = Math.min(w2, 8) * binW[i]; fc[binPc[i]] += v; tot += v;
+      }
       if (tot > 0) for (i = 0; i < 12; i++) chroma[i] += fc[i] / tot;
     }
-    var best = -2, bk = 0, minor = false;
+    var res = [];
     for (var k = 0; k < 12; k++) {
       var rot = []; for (i = 0; i < 12; i++) rot.push(chroma[(i + k) % 12]);
-      var cM = corr(rot, MAJ), cm = corr(rot, MIN);
-      if (cM > best) { best = cM; bk = k; minor = false; }
-      if (cm > best) { best = cm; bk = k; minor = true; }
+      res.push({ k: k, minor: false, c: corr(rot, PMAJ) });
+      res.push({ k: k, minor: true, c: corr(rot, PMIN) * 1.02 }); // electronic music leans minor
     }
-    return { key: NAMES[bk] + (minor ? 'm' : ''), camelot: (minor ? CAM_MIN[bk] : CAM_MAJ[bk]) + (minor ? 'A' : 'B') };
+    res.sort(function (x, y) { return y.c - x.c; });
+    var bst = res[0], sec = res[1];
+    function cam(x) { return (x.minor ? CAM_MIN[x.k] : CAM_MAJ[x.k]) + (x.minor ? 'A' : 'B'); }
+    var conf = Math.max(0, Math.min(1, (bst.c - sec.c) * 6 + (bst.c - 0.5)));
+    return { key: NAMES[bst.k] + (bst.minor ? 'm' : ''), camelot: cam(bst), conf: conf, alt: cam(sec) };
+  }
+
+  /* ---- beat features, downbeat, structure, energy ---- */
+  function bandRms(data, s0, s1) { var s = 0, n = 0; s0 = Math.max(0, Math.floor(s0)); s1 = Math.min(data.length, Math.floor(s1)); for (var i = s0; i < s1; i += 2) { s += data[i] * data[i]; n++; } return n ? Math.sqrt(s / n) : 0; }
+  function pct(arr, p) { var a = Array.prototype.slice.call(arr).sort(function (x, y) { return x - y; }); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : 0; }
+  function structure(R, bpm, grid0, loud) {
+    var lo = R.getChannelData(0), mi = R.getChannelData(1), hi = R.getChannelData(2), fu = R.getChannelData(3);
+    var bl = 60 / bpm, dur = fu.length / SR, nb = Math.floor((dur - grid0) / bl);
+    if (nb < 16) return null;
+    var BL = new Float32Array(nb), BM = new Float32Array(nb), BH = new Float32Array(nb), BF = new Float32Array(nb), KO = new Float32Array(nb);
+    for (var i = 0; i < nb; i++) {
+      var t = grid0 + i * bl, s0 = t * SR, s1 = (t + bl) * SR;
+      BL[i] = bandRms(lo, s0, s1); BM[i] = bandRms(mi, s0, s1); BH[i] = bandRms(hi, s0, s1); BF[i] = bandRms(fu, s0, s1);
+      // kick strength: low energy right on the beat vs the off-beat
+      KO[i] = bandRms(lo, s0, s0 + bl * 0.25 * SR) - bandRms(lo, s0 + bl * 0.5 * SR, s0 + bl * 0.75 * SR);
+    }
+    // downbeat: bar starts carry the biggest changes (new phrases, crashes, drops) → pick the best of 4 offsets
+    var nov = new Float32Array(nb);
+    for (i = 1; i < nb; i++) nov[i] = Math.abs(BL[i] - BL[i - 1]) / (BL[i - 1] + 1e-4) + Math.abs(BM[i] - BM[i - 1]) / (BM[i - 1] + 1e-4) + 0.7 * Math.abs(BH[i] - BH[i - 1]) / (BH[i - 1] + 1e-4);
+    var bestO = 0, bestS = -1;
+    for (var off = 0; off < 4; off++) {
+      var sc = 0; for (i = off; i < nb; i += 4) { sc += nov[i]; if ((i - off) % 32 === 0) sc += nov[i] * 0.5; if (i + 1 < nb) sc += Math.max(0, KO[i] - KO[i + 1]) * 0.2; }
+      if (sc > bestS) { bestS = sc; bestO = off; }
+    }
+    var g0 = grid0 + bestO * bl, bar = 4 * bl;
+    while (g0 - bar > -0.001) g0 -= bar;
+    var shift = Math.round((g0 - grid0) / bl); // beats re-indexed from the new downbeat
+    // per 8-bar phrase (32 beats) features
+    var kTh = Math.max(1e-4, pct(KO, 0.75) * 0.35), fP = pct(BF, 0.8) + 1e-6, hP = pct(BH, 0.8) + 1e-6;
+    var first = Math.ceil((g0 - grid0) / bl - 1e-6); if (first < 0) first += 4;
+    var phrases = [];
+    for (var p0 = first; p0 < nb; p0 += 32) {
+      var p1 = Math.min(nb, p0 + 32), kk = 0, ef = 0, eh = 0, n = 0;
+      for (i = p0; i < p1; i++) { if (KO[i] > kTh) kk++; ef += BF[i]; eh += BH[i]; n++; }
+      phrases.push({ s: grid0 + p0 * bl, e: grid0 + p1 * bl, kick: kk / n, en: ef / n / fP, hi: eh / n / hP, n: n });
+    }
+    phrases.forEach(function (ph) { ph.t = ph.kick < 0.35 ? 'break' : ph.en >= 0.82 ? 'drop' : 'groove'; });
+    var firstDrop = -1, lastDrop = -1;
+    phrases.forEach(function (ph, j) { if (ph.t === 'drop') { if (firstDrop < 0) firstDrop = j; lastDrop = j; } });
+    if (firstDrop < 0) { phrases.forEach(function (ph, j) { if (ph.t === 'groove') { if (firstDrop < 0) firstDrop = j; lastDrop = j; } }); }
+    var maxIntro = Math.max(1, Math.floor(phrases.length / 3));
+    for (var j = 0; j < phrases.length; j++) {
+      if (firstDrop >= 0 && j < firstDrop && j < maxIntro && phrases[j].t !== 'drop') phrases[j].t = 'intro';
+      if (lastDrop >= 0 && j > lastDrop && j >= phrases.length - maxIntro) phrases[j].t = 'outro';
+    }
+    for (j = 1; j < phrases.length; j++) if (phrases[j].t === 'drop' && (phrases[j - 1].t === 'break' || phrases[j - 1].t === 'groove') && phrases[j - 1].hi > 0.75) phrases[j - 1].t = 'build';
+    if (phrases.length && g0 > 0.05) phrases[0].s = 0;
+    // merge
+    var segs = [];
+    phrases.forEach(function (ph) { var L = segs[segs.length - 1]; if (L && L.t === ph.t) L.e = ph.e; else segs.push({ s: ph.s, e: ph.e, t: ph.t }); });
+    if (segs.length) segs[segs.length - 1].e = dur;
+    var intro = segs[0] && segs[0].t === 'intro' ? segs[0] : null, outro = segs.length && segs[segs.length - 1].t === 'outro' ? segs[segs.length - 1] : null;
+    var drop1 = segs.filter(function (x) { return x.t === 'drop'; })[0], brk = segs.filter(function (x) { return x.t === 'break'; })[0];
+    var mixIn = Math.max(0, g0);
+    var mixOut = outro && outro.e - outro.s >= 16 * bl ? outro.s : Math.max(mixIn, dur - 48 * bl);
+    // energy 1-10: loudness, kick density, brightness, tempo
+    var kd = 0; for (i = 0; i < nb; i++) if (KO[i] > kTh) kd++; kd /= nb;
+    var hr = 0, fr2 = 0; for (i = 0; i < nb; i++) { hr += BH[i]; fr2 += BF[i]; } hr = hr / (fr2 + 1e-9);
+    var nl = Math.max(0, Math.min(1, (loud + 22) / 16)), nbp = Math.max(0, Math.min(1, (bpm - 100) / 60)), nh = Math.max(0, Math.min(1, hr * 4));
+    var energy = Math.max(1, Math.min(10, Math.round(1 + 9 * (0.35 * nl + 0.25 * kd + 0.2 * nh + 0.2 * nbp))));
+    return { grid0: g0, segs: segs, mixIn: mixIn, mixOut: mixOut, energy: energy, drop: drop1 ? drop1.s : null, brk: brk ? brk.s : null, outro: outro ? outro.s : null, kickDensity: kd };
   }
 
   function analyze(buf, onStage) {
@@ -202,7 +281,14 @@ var Analysis = (function () {
     return render(buf).then(function (r) { R = r; return tick(); })
       .then(function () { var wf = waveform(R); if (onStage) onStage('BPM…'); return tick().then(function () { return wf; }); })
       .then(function (wf) { var t = tempo(onsets(R)); if (onStage) onStage('Hangnem…'); return tick().then(function () { return { wf: wf, t: t }; }); })
-      .then(function (x) { var k = key(R); R = null; return { wf: x.wf, bpm: x.t.bpm, grid0: x.t.grid0, key: k.key, camelot: k.camelot, loud: x.wf.loud }; });
+      .then(function (x) { var k = key(R); if (onStage) onStage('Szerkezet…'); return tick().then(function () { return { wf: x.wf, t: x.t, k: k }; }); })
+      .then(function (x) {
+        var st = null; try { st = structure(R, x.t.bpm, x.t.grid0, x.wf.loud); } catch (e) { st = null; }
+        R = null;
+        var o = { wf: x.wf, bpm: x.t.bpm, grid0: x.t.grid0, bpmConf: x.t.conf, key: x.k.key, camelot: x.k.camelot, keyConf: x.k.conf, keyAlt: x.k.alt, loud: x.wf.loud, energy: 5 };
+        if (st) { o.grid0 = st.grid0; o.segs = st.segs; o.mixIn = st.mixIn; o.mixOut = st.mixOut; o.energy = st.energy; o.drop = st.drop; o.brk = st.brk; o.outro = st.outro; o.kick = st.kickDensity; }
+        return o;
+      });
   }
 
   function compatible(c1, c2) {

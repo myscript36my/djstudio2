@@ -1,4 +1,4 @@
-/* DJ Studio 3.0 – Android integration: background playback service, headphone unplug, app resume, low memory */
+/* DJ Studio 2.7 – Android integration: background playback service, headphone unplug, app resume, low memory */
 (function () {
   var B = window.AndroidBridge;
   function has(fn) { return !!(B && typeof B[fn] === 'function'); }

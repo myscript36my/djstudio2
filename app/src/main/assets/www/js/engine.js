@@ -136,8 +136,12 @@ var Engine = (function () {
     this.input.connect(this.shifter.in); this.shifter.out.connect(this.shG); this.shG.connect(this.trim);
     this.trim.connect(this.lowEq); this.lowEq.connect(this.midEq); this.midEq.connect(this.hiEq);
     this.hiEq.connect(this.lpf); this.lpf.connect(this.hpf);
-    this.hpf.connect(this.cDry); this.cDry.connect(this.post);
-    this.hpf.connect(this.cSend); this.cRet.connect(this.post);
+    // automix filters (used by the AI mixing styles; transparent when idle)
+    this.mixHP = g.createBiquadFilter(); this.mixHP.type = 'highpass'; this.mixHP.frequency.value = 10; this.mixHP.Q.value = 0.9;
+    this.mixLP = g.createBiquadFilter(); this.mixLP.type = 'lowpass'; this.mixLP.frequency.value = 22000; this.mixLP.Q.value = 0.9;
+    this.hpf.connect(this.mixHP); this.mixHP.connect(this.mixLP);
+    this.mixLP.connect(this.cDry); this.cDry.connect(this.post);
+    this.mixLP.connect(this.cSend); this.cRet.connect(this.post);
     this.post.connect(this.dry); this.post.connect(this.fxIn);
     this.dry.connect(this.sum); this.wet.connect(this.sum);
     this.sum.connect(this.fade); this.fade.connect(this.meter); this.fade.connect(this.xf); this.xf.connect(master);
@@ -359,6 +363,11 @@ var Engine = (function () {
     if (k === 'mid') this.midEq.gain.setTargetAtTime(eq(v), t, 0.01);
     if (k === 'low') this.lowEq.gain.setTargetAtTime(eq(v), t, 0.01);
     if (k === 'filter') this.applyColor();
+  };
+  D.setMixFilter = function (hp, lp) {
+    var t = ctx.currentTime;
+    this.mixHP.frequency.setTargetAtTime(clamp(hp || 10, 10, 12000), t, 0.03);
+    this.mixLP.frequency.setTargetAtTime(clamp(lp || 22000, 80, 22000), t, 0.03);
   };
   D.setFader = function (v) { this.fader = v; this.fade.gain.setTargetAtTime(v * v, ctx.currentTime, 0.01); };
   D.applyXf = function () {
@@ -621,7 +630,7 @@ var Engine = (function () {
   /* ---------- master / sync ---------- */
   var explicitMaster = null;
   var Engine = {
-    ctx: ctx, decks: decks, FX: FX, FX_ORDER: FX_ORDER, FX_HELP: FX_HELP, FX_ACTION: FX_ACTION, COLOR: COLOR,
+    ctx: ctx, decks: decks, masterTap: limiter, FX: FX, FX_ORDER: FX_ORDER, FX_HELP: FX_HELP, FX_ACTION: FX_ACTION, COLOR: COLOR,
     shiftCamelot: shiftCamelot, compat: compat,
     masterDeck: function () {
       if (explicitMaster && explicitMaster.an) return explicitMaster;

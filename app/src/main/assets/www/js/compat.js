@@ -1,4 +1,4 @@
-/* DJ Studio 3.0 – compatibility layer for older Android System WebView versions (Android 5.0+) */
+/* DJ Studio 2.7 – compatibility layer for older Android System WebView versions (Android 5.0+) */
 (function () {
   var EP = window.Element && Element.prototype;
   if (EP && !EP.matches) EP.matches = EP.webkitMatchesSelector || EP.msMatchesSelector;

@@ -134,3 +134,19 @@ button{touch-action:manipulation}
 #amStat{width:auto !important;color:#7fd !important}
 .b.stm{font-weight:bold;letter-spacing:.5px}
 .b.stm:not(.on){background:#3a1d1d;color:#f77}
+/* 2.7: analyzer */
+.aiDesc{width:auto !important;max-width:640px;white-space:normal;line-height:1.35}
+.anaBody{flex:1;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.anaLive{display:flex;gap:8px;margin-bottom:8px}
+#anaSpec{flex:1;min-width:0;height:150px;background:#07080a;border-radius:8px;display:block}
+.anaMeters{width:170px;flex:none;display:flex;flex-direction:column;justify-content:space-between}
+.anaMeters div{background:#16181c;border-radius:8px;padding:4px 8px}
+.anaMeters span{display:block;font-size:9px;color:#888;letter-spacing:.5px}.anaMeters b{font-size:14px;color:#fff}
+.anaDeck{background:#121418;border-left:4px solid #555;border-radius:8px;padding:6px 10px;margin-bottom:8px}
+.anaT{font-size:14px;color:#fff;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.anaG{display:flex;gap:8px}.anaG>div{flex:1;min-width:0;background:#1a1d22;border-radius:7px;padding:4px 7px}
+.anaG span{display:block;font-size:9px;color:#888;letter-spacing:.5px}.anaG b{display:block;font-size:15px;color:#fff;white-space:nowrap}
+.anaG small{display:block;font-size:10px;color:#999;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.anaBar{display:block;height:5px;background:#2a2d33;border-radius:3px;overflow:hidden;margin:3px 0}.anaBar i{display:block;height:100%}
+.anaTl{display:block;width:100%;height:46px;margin-top:6px;background:#07080a;border-radius:6px}
+.anaSegs{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.anaSegs span{font-size:10px;color:#ccc;border-left:3px solid;padding:1px 5px;background:#1a1d22;border-radius:3px}

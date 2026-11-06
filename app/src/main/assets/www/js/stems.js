@@ -1,4 +1,4 @@
-/* DJ Studio 3.0 – STEM: on-device stem separation (vocals / drums / bass / melody), no internet needed.
+/* DJ Studio 2.7 – STEM: on-device stem separation (vocals / drums / bass / melody), no internet needed.
  *
  * 1. Analysis (Web Worker): STFT of mid & side, harmonic/percussive separation by median filtering,
  *    centre-panned harmonic energy in the voice range = vocals, harmonic energy < 160 Hz = bass.

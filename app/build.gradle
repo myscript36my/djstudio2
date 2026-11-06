@@ -11,8 +11,8 @@ android {
         // Android 5.0 (Lollipop) … Android 16
         minSdk 21
         targetSdk 36
-        versionCode 4
-        versionName '3.0'
+        versionCode 5
+        versionName '2.7'
         vectorDrawables.useSupportLibrary = false
     }
 

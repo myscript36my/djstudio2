@@ -27,18 +27,18 @@ jobs:
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk DJStudio-3.0.apk
+        run: cp app/build/outputs/apk/release/app-release.apk DJStudio-2.7.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DJStudio-3.0-APK
-          path: DJStudio-3.0.apk
+          name: DJStudio-2.7-APK
+          path: DJStudio-2.7.apk
 
       - name: Publish release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: djstudio-build-${{ github.run_number }}
-          name: DJ Studio 3.0 Build ${{ github.run_number }}
-          files: DJStudio-3.0.apk
+          name: DJ Studio 2.7 Build ${{ github.run_number }}
+          files: DJStudio-2.7.apk
           make_latest: true

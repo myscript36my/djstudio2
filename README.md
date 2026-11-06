@@ -1,21 +1,33 @@
-# DJ Studio 3.0 – Android
+# DJ Studio 2.7 – Android
 
 Érintőképernyős DJ alkalmazás telefonra és tabletre: 4 deck, jog wheel, SYNC, hot cue, loop,
 19 Beat FX, 6 Color FX, Master Tempo, beatgrid szerkesztő, SoundCloud-keresés, saját zenék,
 felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
 
+## 📊 Zene-analizátor (📊 gomb)
+
+- **BPM** 70–200 között (hard techno is), biztossági százalékkal
+- **Beatgrid az ütem első ütésére** (downbeat) igazítva → a mixek frázisra esnek
+- **Hangnem + Camelot** spektrális csúcskereséssel, Krumhansl + Temperley profilokkal, biztossággal és második legvalószínűbb hangnemmel
+- **Energia 1–10** (hangosság, kick-sűrűség, fényesség, tempó)
+- **Szerkezet:** INTRO / BUILD / DROP / GROOVE / BREAK / OUTRO, színes sáv a deck áttekintő hullámformáján is
+- **MI hot cue-k** automatikusan: 1 intro · 2 első drop · 3 break · 4 outro (ha nincs mentett cue)
+- **MIX IN / MIX OUT** pontok – az Automix ezekre és a 16/32 ütemes frázisokra időzít
+- **Élő mérők:** 1/6 oktávos spektrum csúcstartással, hangerő (dBFS), L/R fázis-korreláció, a két deck ütemfázis-eltérése ms-ban
+
 ## 🤖 MI-funkciók (minden a telefonon fut, nem kell fiók vagy internet)
 
 | Funkció | Mit csinál |
 |---|---|
+| **Keverési stílusok** | **Svetec (hard techno):** gyors, 16 ütemes keverés; a bejövő szám DROP-ja pont a keverés végére esik, kemény basszusvágás ütemre, a kimenő szám felüláteresztő szűrővel felhúzva és ECHO-val kivezetve, utána a tempó felfelé tolva, energiaemelő számválasztás. **Kobosil (berlini techno):** hosszú, 64 ütemes hipnotikus átmenet; a bejövő szám előbb a magasakkal, aztán a középekkel jön be, a basszus a frázishatáron cserél, a kimenő szám lassan aluláteresztő szűrőbe süllyed; hangnem-pontos, egyenletes energiájú válogatás. **Klasszikus:** simított crossfade. *(A két DJ ismert keverési technikáját utánzó stílusbeállítások – nem az ő felvételeik.)* |
 | **Automix** (🤖 MI gomb) | Magától választja a következő számot, betölti a másik deckre, ütemre szinkronizálja, és 8/16/32/64 ütem alatt átúsztat, basszuscserével (EQ), mint egy DJ. „Átúsztatás most” gombbal bármikor indítható. Ha te töltesz be valamit a másik deckre, azt használja. |
 | **Számajánló** | Hangnem (Camelot), BPM és energia alapján pontozza a listád számait, és megmondja, miért illik (✓ hangnem 8A→9A · BPM 124→126 · energia ↑). A már lejátszottakat hátrébb sorolja. Tipp: ☰ Zenék → ⚡ Lista elemzése a pontosabb ajánláshoz. |
 | **STEM / sávbontás** (deck → STEM fül) | VOKÁL, DOB, BASSZUS, DALLAM külön ki-be kapcsolható; ACAPELLA és INSTR. (karaoke) gomb. Számonként egyszer kiszámolja (néhány mp – fél perc), utána késleltetés nélkül szól. Ez telefonon futó jelfeldolgozás, nem felhős neurális háló: a dob és a basszus jól leválik, az ének közepes minőségben. |
 | **Hangvezérlés** (🎤 gomb) | Magyar parancsok: „B deck indul”, „A stop”, „sync B”, „automix be”, „keverj át 32 ütem”, „ének ki”, „dob vissza”, „acapella”, „loop 8”, „echo be”, „felvétel indul”, „hangosabb”, „mi illik ide?”, „következőt töltsd be”. Első használatkor mikrofon-engedélyt kér; a telefon (Google) hangfelismerőjét használja. |
 
-## Újdonságok a 3.0-ban – teljes Android-kompatibilitás
+## Újdonságok a 2.7-ben – teljes Android-kompatibilitás
 
-| Terület | 3.0 |
+| Terület | 2.7 |
 |---|---|
 | Android-verziók | **Android 5.0 (API 21) – Android 16 (API 36)**, egyetlen univerzális APK (minden CPU-ra) |
 | Vissza gomb / gesztus | Android 13+ „prediktív vissza” (OnBackInvokedCallback), régebbin a klasszikus gomb |
@@ -41,7 +53,7 @@ felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
    - Ha a `.github` mappa nem látszik (rejtett), lásd lent az „Ha nincs Actions” részt.
 5. Kattints fent az **Actions** fülre. A „DJ Studio APK” már fut (kb. 4–6 perc).
 6. Ha zöld pipa lett, kattints rá, és lent az **Artifacts** résznél töltsd le a
-   **DJStudio-3.0-APK** fájlt. Ebben van a `DJStudio-3.0.apk`.
+   **DJStudio-2.7-APK** fájlt. Ebben van a `DJStudio-2.7.apk`.
 
 **Ha nincs Actions:** Actions fül → **set up a workflow yourself** → másold be a
 `.github/workflows/build.yml` tartalmát → **Commit changes**.
