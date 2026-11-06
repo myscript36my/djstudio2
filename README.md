@@ -4,6 +4,20 @@
 19 Beat FX, 6 Color FX, Master Tempo, beatgrid szerkesztő, SoundCloud-keresés, saját zenék,
 felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
 
+## ☁️ Saját SoundCloud (☰ Zenék → 👤 Profil)
+
+- **🔐 Bejelentkezés a SoundCloudba** (a hivatalos bejelentkező oldal nyílik meg az appban): utána a **privát kedvelések, privát számok, privát listák és a hírfolyam** is elérhetők. E-mail + jelszóval lépj be – a Google-gombos belépést a Google beágyazott oldalon nem engedi (Google-fiókhoz a SoundCloud beállításaiban jelszót is megadhatsz).
+- Bejelentkezés nélkül bármely nyilvános profil megnyitható (felhasználónév vagy link).
+- Profilonként: ♥ Kedveltek · 🎵 Saját számok · 📃 Lejátszási listák · ⭐ Kedvelt listák · 🔁 Repostok · 📰 Hírfolyam
+
+## 📐 PRO beatgrid-szerkesztő (deck → GRID)
+
+- Nagyított 3 sávos hullámforma ütem-, ütés- és frázisvonalakkal; **húzással tolható a grid** (vagy a lejátszófej), 0,5–16 ütemes nagyítás
+- **Ütés-összerakó:** az összes kick egymásra rajzolva + mért eltérés ms-ban („✓ pontos” / „korai” / „késik”)
+- **⚡ Auto-javítás:** az egész számon megméri a kickeket, és eltolást **és** tempócsúszást is javít
+- **A/B pont → BPM** (két kick közötti ütésszámból), pontos BPM beírás, lépések 0,001 BPM-ig és 1 ms-ig, ÷2 ×2 ×1,5 ×⅔, kerekítés, TAP
+- „Ütés ide” / „1. ütem ide”, **metronóm** a gridre (nem kerül a felvételbe), **visszavonás**, **zárolás**, eredeti visszaállítása
+
 ## 📊 Zene-analizátor (📊 gomb)
 
 - **BPM** 70–200 között (hard techno is), biztossági százalékkal
@@ -13,6 +27,9 @@ felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
 - **Szerkezet:** INTRO / BUILD / DROP / GROOVE / BREAK / OUTRO, színes sáv a deck áttekintő hullámformáján is
 - **MI hot cue-k** automatikusan: 1 intro · 2 első drop · 3 break · 4 outro (ha nincs mentett cue)
 - **MIX IN / MIX OUT** pontok – az Automix ezekre és a 16/32 ütemes frázisokra időzít
+- **Mastering:** integrált hangerő (LUFS, EBU R128 kapuzással), hangerő-tartomány (LRA), csúcs (dBFS), dinamika (PLR), clip-számláló, sztereó szélesség és korreláció, mély/közép/magas arány
+- **Tempógörbe:** helyi BPM az egész számon – megmutatja, ha a tempó ingadozik (élő/analóg felvétel)
+- **Élő spektrogram** és **Camelot-kerék** (a deckek hangneme + a harmonikusan illő hangnemek zölddel)
 - **Élő mérők:** 1/6 oktávos spektrum csúcstartással, hangerő (dBFS), L/R fázis-korreláció, a két deck ütemfázis-eltérése ms-ban
 
 ## 🤖 MI-funkciók (minden a telefonon fut, nem kell fiók vagy internet)

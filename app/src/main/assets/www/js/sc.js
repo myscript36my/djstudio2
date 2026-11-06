@@ -1,10 +1,12 @@
-/* SoundCloud: client_id, search, likes, download + decode */
+/* SoundCloud: client_id, own-account login (OAuth token from the sign-in page), search, likes,
+ * own tracks, playlists, reposts, feed, download + decode */
 var SC = (function () {
   var API = 'https://api-v2.soundcloud.com';
-  var CID = store('cid');
+  var CID = store('cid'), TOKEN = store('sctoken');
 
+  function authHdr(u) { return TOKEN && /^https:\/\/api-v2\.soundcloud\.com\//.test(u) ? { Authorization: 'OAuth ' + TOKEN } : {}; }
   function getText(u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }); }
-  function getJSON(u) { return fetch(u).then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.json(); }); }
+  function getJSON(u) { return fetch(u, { headers: authHdr(u) }).then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.json(); }); }
 
   function findId(pages) {
     var i = 0;
@@ -39,6 +41,10 @@ var SC = (function () {
   function api(path, retried) {
     return ensureCid(false).then(function () {
       return getJSON(withCid(path.indexOf('http') === 0 ? path : API + path)).catch(function (e) {
+        if (e.status === 401 && TOKEN && !retried) { // login expired: continue as a guest
+          TOKEN = null; store('sctoken', null); if (window.UI && UI.toast) UI.toast('A SoundCloud bejelentkezés lejárt – jelentkezz be újra a 👤 Profil fülön', 4500);
+          return api(path, true);
+        }
         if ((e.status === 401 || e.status === 403) && !retried) {
           CID = null; store('cid', null);
           return ensureCid(true).then(function () { return api(path, true); });
@@ -65,6 +71,28 @@ var SC = (function () {
   function search(q) { return api('/search/tracks?q=' + encodeURIComponent(q) + '&limit=50').then(function (d) { return d.collection || []; }); }
   function likes(uid) { return api('/users/' + uid + '/track_likes?limit=100').then(function (d) { return (d.collection || []).map(function (x) { return x.track; }).filter(Boolean); }); }
   function userTracks(uid) { return api('/users/' + uid + '/tracks?limit=100').then(function (d) { return d.collection || []; }); }
+
+  /* ---- own account ---- */
+  function setToken(t) { TOKEN = t || null; store('sctoken', TOKEN); pcache = {}; }
+  function me() { return api('/me'); }
+  function login() {
+    if (window.AndroidBridge && AndroidBridge.scLogin) { AndroidBridge.scLogin(); return true; }
+    return false;
+  }
+  function logout() { setToken(null); store('user', null); if (window.AndroidBridge && AndroidBridge.scLogout) AndroidBridge.scLogout(); }
+  /* full track objects of a playlist (the API returns only ids after the first few) */
+  function playlistTracks(id) {
+    return api('/playlists/' + id + '?representation=full').then(function (pl) {
+      var tr = pl.tracks || [], full = [], ids = [];
+      tr.forEach(function (t) { if (t.title) full.push(t); else ids.push(t.id); });
+      var chunks = []; for (var i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+      return Promise.all(chunks.map(function (c) { return api('/tracks?ids=' + c.join(',')); })).then(function (rs) {
+        var byId = {}; full.forEach(function (t) { byId[t.id] = t; }); rs.forEach(function (r) { (r || []).forEach(function (t) { byId[t.id] = t; }); });
+        return { title: pl.title, tracks: tr.map(function (t) { return byId[t.id]; }).filter(Boolean) };
+      });
+    });
+  }
+  function streamTrack(x) { return x && x.track ? x.track : null; }
 
   function toUser(o) {
     if (o.kind === 'user') return o;
@@ -152,7 +180,7 @@ var SC = (function () {
       function tryNext() {
         if (i >= list.length) throw lastErr || new Error('Letöltés sikertelen');
         var x = list[i++];
-        var u = withCid(x.url) + (t.track_authorization ? '&track_authorization=' + t.track_authorization : '');
+        var u = withCid(x.url) + (t.track_authorization ? '&track_authorization=' + t.track_authorization : '') + (t.secret_token ? '&secret_token=' + t.secret_token : '');
         return getJSON(u).then(function (j) {
           if (x.format.protocol === 'progressive') { if (onP) onP(0.5); return fetchBuf(j.url); }
           return downloadHls(j.url, onP, onPartial);
@@ -167,5 +195,11 @@ var SC = (function () {
     });
   }
 
-  return { page: page, lister: lister, likeTrack: likeTrack, clearCache: function () { pcache = {}; }, ensureCid: ensureCid, search: search, likes: likes, userTracks: userTracks, resolveProfile: resolveProfile, download: download, api: api };
+  window.SC_onLogin = function (tok) {
+    setToken(tok);
+    me().then(function (u) { store('user', { id: u.id, name: u.username, permalink: u.permalink, avatar: u.avatar_url, me: true }); if (window.UI && UI.onScLogin) UI.onScLogin(u); })
+      .catch(function (e) { if (window.UI) UI.toast('Bejelentkezés sikertelen: ' + e.message, 4000); });
+  };
+  return { setToken: setToken, hasToken: function () { return !!TOKEN; }, me: me, login: login, logout: logout, playlistTracks: playlistTracks, streamTrack: streamTrack,
+    page: page, lister: lister, likeTrack: likeTrack, clearCache: function () { pcache = {}; }, ensureCid: ensureCid, search: search, likes: likes, userTracks: userTracks, resolveProfile: resolveProfile, download: download, api: api };
 })();

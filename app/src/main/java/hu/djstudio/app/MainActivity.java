@@ -2,6 +2,7 @@ package hu.djstudio.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.BroadcastReceiver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -25,6 +26,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
@@ -34,7 +36,11 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.view.Gravity;
+import android.os.Handler;
+import android.os.Looper;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -245,6 +251,19 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** 🔐 sign in to the user's own SoundCloud account; the OAuth token goes to window.SC_onLogin */
+        @JavascriptInterface
+        public void scLogin() { runOnUiThread(MainActivity.this::openScLogin); }
+
+        @JavascriptInterface
+        public void scLogout() {
+            runOnUiThread(() -> {
+                CookieManager cm = CookieManager.getInstance();
+                cm.removeAllCookies(null);
+                cm.flush();
+            });
+        }
+
         /** 🎤 one Hungarian voice command → window.AI.voice('result', [alternatives]) */
         @JavascriptInterface
         public void voiceListen() { runOnUiThread(MainActivity.this::startVoice); }
@@ -332,6 +351,75 @@ public class MainActivity extends Activity {
                 out = null;
             }
         }
+    }
+
+    /* ---------- SoundCloud sign-in (the official sign-in page in a separate WebView) ---------- */
+
+    private Dialog loginDlg;
+
+    private void openScLogin() {
+        if (loginDlg != null && loginDlg.isShowing()) return;
+        final Dialog dlg = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        loginDlg = dlg;
+        FrameLayout box = new FrameLayout(this);
+        final WebView lw = new WebView(this);
+        WebSettings ws = lw.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        final CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(lw, true);
+        final Handler h = new Handler(Looper.getMainLooper());
+        final boolean[] done = {false};
+        final Runnable check = new Runnable() {
+            @Override
+            public void run() {
+                if (done[0]) return;
+                String tok = tokenFrom(cm.getCookie("https://soundcloud.com"));
+                if (tok == null) tok = tokenFrom(cm.getCookie("https://secure.soundcloud.com"));
+                if (tok != null) {
+                    done[0] = true;
+                    try { dlg.dismiss(); } catch (Exception ignored) { }
+                    js("window.SC_onLogin && SC_onLogin('" + tok + "')");
+                    return;
+                }
+                h.postDelayed(this, 1000);
+            }
+        };
+        lw.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) { check.run(); }
+        });
+        lw.setWebChromeClient(new WebChromeClient());
+        box.addView(lw, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        Button close = new Button(this);
+        close.setText("✕ Mégse");
+        close.setOnClickListener(v -> dlg.dismiss());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        box.addView(close, lp);
+        dlg.setContentView(box);
+        dlg.setOnDismissListener(d -> {
+            done[0] = true;
+            h.removeCallbacksAndMessages(null);
+            try { lw.destroy(); } catch (Exception ignored) { }
+            loginDlg = null;
+        });
+        dlg.show();
+        lw.loadUrl("https://soundcloud.com/signin");
+        h.postDelayed(check, 1500);
+    }
+
+    /** oauth_token cookie value, only if it looks like a token (it is injected into JavaScript) */
+    private static String tokenFrom(String cookies) {
+        if (cookies == null) return null;
+        for (String part : cookies.split(";")) {
+            String c = part.trim();
+            if (c.startsWith("oauth_token=")) {
+                String v = c.substring(12).trim();
+                if (v.matches("[A-Za-z0-9._-]{10,200}")) return v;
+            }
+        }
+        return null;
     }
 
     /* ---------- voice commands (android.speech, works offline when the Hungarian pack is installed) ---------- */

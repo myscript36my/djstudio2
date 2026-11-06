@@ -312,7 +312,7 @@ var Engine = (function () {
   };
   /* beatgrid editing */
   D.gridShift = function (sec) { if (!this.an) return; this.an.grid0 += sec; var bar = this.beatLen() * 4; while (this.an.grid0 - bar > -0.001) this.an.grid0 -= bar; while (this.an.grid0 < -0.001) this.an.grid0 += bar; };
-  D.setBpm = function (b) { if (!this.an || !(b > 30 && b < 300)) return; this.an.bpm = Math.round(b * 100) / 100; this.updateFxTime(); if (this.isMaster) Engine.followMaster(); else if (this.sync) this.doSync(true); };
+  D.setBpm = function (b) { if (!this.an || !(b > 30 && b < 300)) return; this.an.bpm = Math.round(b * 1000) / 1000; this.updateFxTime(); if (this.isMaster) Engine.followMaster(); else if (this.sync) this.doSync(true); };
   D.gridHere = function () { if (!this.an) return; var p = this.pos(), bar = this.beatLen() * 4; this.an.grid0 = p - Math.floor(p / bar) * bar; };
   D.updateRate = function () {
     this.anchor();

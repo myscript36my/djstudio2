@@ -386,7 +386,7 @@ var UI = (function () {
   }
   /* grid editor */
   var gridDeck = 0, taps = [];
-  function openGrid(d) { if (!DK[d].an) { toast('Előbb tölts be egy számot'); return; } gridDeck = d; openSheet('gridPanel'); updGrid(); }
+  function openGrid(d) { if (window.GridEd) { GridEd.open(d); return; } if (!DK[d].an) { toast('Előbb tölts be egy számot'); return; } gridDeck = d; openSheet('gridPanel'); updGrid(); }
   function updGrid() { var D = DK[gridDeck]; $('#gridT').textContent = 'Beatgrid – ' + LET[gridDeck] + ': ' + (D.meta ? D.meta.title : ''); $('#gridInfo').textContent = 'BPM: ' + D.an.bpm.toFixed(2) + ' · első ütem: ' + D.an.grid0.toFixed(3) + ' mp'; invalidate(); }
   $$('#gridPanel [data-g]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -466,12 +466,48 @@ var UI = (function () {
   $('#q').addEventListener('keydown', function (e) { if (e.keyCode === 13) doSearch(); });
   var DEFAULT_PROFILE = 'https://on.soundcloud.com/IksJix2hoZMxvHOaxx';
   function getUser() { var u = store('user'); if (u) return Promise.resolve(u); return SC.resolveProfile(DEFAULT_PROFILE).then(function (us) { var x = { id: us.id, name: us.username, permalink: us.permalink }; store('user', x); return x; }); }
-  function showLikes() { setTab('likes'); renderLib(null, 'Kedvelt számok betöltése…'); getUser().then(function (u) { startList(SC.lister('/users/' + u.id + '/track_likes?limit=50', SC.likeTrack), u.name + ' kedvelt számai…'); }).catch(function () { showProfile('Az alapértelmezett profilt nem sikerült megnyitni. Add meg a felhasználóneved.'); }); }
+  function showLikes() { setTab('likes'); renderLib(null, 'Kedvelt számok betöltése…'); getUser().then(function (u) { startList(SC.lister('/users/' + u.id + '/track_likes?limit=50', SC.likeTrack), u.name + ' kedvelt számai…' + (u.me ? '' : ' (a saját fiókodhoz: 👤 Profil → Bejelentkezés)')); }).catch(function () { showProfile('Az alapértelmezett profilt nem sikerült megnyitni. Jelentkezz be, vagy add meg a felhasználóneved.'); }); }
+  /* 👤 profile: own account (login) or any public profile – tracks, likes, playlists, reposts, feed */
   function showProfile(msg) {
-    setTab('profile'); var u = store('user'); libItems = []; libLoader = null;
-    $('#libList').innerHTML = '<div class="msg">' + esc(msg || ('Jelenlegi profil: ' + (u ? u.name : 'nincs'))) + '</div><div style="display:flex;padding:0 16px"><input class="txt" id="pIn" placeholder="felhasználónév vagy profil link"><button class="sb pri" id="pSave">Mentés</button></div>';
-    var save = function () { var v = $('#pIn').value.trim(); if (!v) return; renderLib(null, 'Profil keresése…'); SC.resolveProfile(v).then(function (us) { store('user', { id: us.id, name: us.username, permalink: us.permalink }); toast('Profil: ' + us.username); showLikes(); }).catch(function (e) { showProfile('Hiba: ' + e.message); }); };
+    setTab('profile'); var u = store('user'), logged = SC.hasToken(); libItems = []; libLoader = null; libNext = null;
+    var canLogin = !!(window.AndroidBridge && AndroidBridge.scLogin);
+    var h = '<div class="prof">' +
+      '<div class="profHead">' + (u && u.avatar ? '<img src="' + esc(u.avatar) + '">' : '<div class="ph"></div>') +
+      '<div class="c1"><div class="pn">' + esc(u ? u.name : 'Nincs profil kiválasztva') + '</div><div class="a">' + (logged ? '🔐 Bejelentkezve a saját fiókodba' : u ? 'Nyilvános profil (bejelentkezés nélkül csak a nyilvános dolgok látszanak)' : '') + '</div></div>' +
+      (logged ? '<button class="sb" id="pOut">Kijelentkezés</button>' : canLogin ? '<button class="sb pri" id="pIn2">🔐 Bejelentkezés a SoundCloudba</button>' : '') + '</div>' +
+      (msg ? '<div class="msg">' + esc(msg) + '</div>' : '') +
+      (u ? '<div class="profBtns"><button class="sb" data-p="likes">♥ Kedveltek</button><button class="sb" data-p="tracks">🎵 Saját számok</button><button class="sb" data-p="lists">📃 Lejátszási listák</button><button class="sb" data-p="plikes">⭐ Kedvelt listák</button><button class="sb" data-p="reposts">🔁 Repostok</button>' + (logged ? '<button class="sb" data-p="feed">📰 Hírfolyam</button>' : '') + '</div>' : '') +
+      '<div class="profSet"><input class="txt" id="pIn" placeholder="más profil: felhasználónév vagy soundcloud.com/... link"><button class="sb" id="pSave">Megnyitás</button></div>' +
+      (canLogin && !logged ? '<p class="hintl" style="padding:0 4px">Bejelentkezéssel a privát kedvelések, privát számok és listák is elérhetők. A Google-gombos belépés beágyazott oldalon nem működik – használd az e-mail + jelszó belépést (Google-fiókhoz a SoundCloud beállításaiban jelszót is megadhatsz).</p>' : '') +
+      '</div>';
+    $('#libList').innerHTML = h;
+    var save = function () { var v = $('#pIn').value.trim(); if (!v) return; renderLib(null, 'Profil keresése…'); SC.resolveProfile(v).then(function (us) { store('user', { id: us.id, name: us.username, permalink: us.permalink, avatar: us.avatar_url }); toast('Profil: ' + us.username); showProfile(); }).catch(function (e) { showProfile('Hiba: ' + e.message); }); };
     $('#pSave').onclick = save; $('#pIn').addEventListener('keydown', function (e) { if (e.keyCode === 13) save(); });
+    if ($('#pIn2')) $('#pIn2').onclick = function () { SC.login(); toast('Jelentkezz be – utána az ablak magától bezárul', 3500); };
+    if ($('#pOut')) $('#pOut').onclick = function () { SC.logout(); toast('Kijelentkezve'); showProfile(); };
+    $$('#libList [data-p]').forEach(function (b) { b.onclick = function () { profileList(b.getAttribute('data-p')); }; });
+  }
+  function profileList(kind) {
+    var u = store('user'); if (!u) return showProfile();
+    var base = '/users/' + u.id;
+    if (kind === 'likes') return startList(SC.lister(base + '/track_likes?limit=50', SC.likeTrack), u.name + ' kedvelt számai…');
+    if (kind === 'tracks') return startList(SC.lister(base + '/tracks?limit=50'), u.name + ' számai…');
+    if (kind === 'reposts') return startList(SC.lister('/stream/users/' + u.id + '/reposts?limit=50', SC.streamTrack), u.name + ' repostjai…');
+    if (kind === 'feed') return startList(SC.lister('/stream?limit=50', SC.streamTrack), 'Hírfolyam…');
+    var path = kind === 'lists' ? base + '/playlists_without_albums?limit=50' : base + '/playlist_likes?limit=50';
+    renderLib(null, 'Listák betöltése…');
+    SC.page(path, function (x) { return x.playlist || (x.kind === 'playlist' ? x : null); }).then(function (r) {
+      var L = $('#libList'); libItems = []; libLoader = null;
+      if (!r.items.length) { L.innerHTML = '<div class="msg">Nincs lejátszási lista.</div>'; return; }
+      L.innerHTML = '<div class="msg" style="padding:6px">Válassz listát:</div>' + r.items.map(function (pl, i) {
+        var art = pl.artwork_url ? pl.artwork_url.replace('-large', '-t67x67') : '';
+        return '<div class="lr" data-pl="' + i + '">' + (art ? '<img src="' + esc(art) + '">' : '<div class="ph"></div>') + '<span class="c1"><div>📃 ' + esc(pl.title) + '</div><div class="a">' + esc(pl.user ? pl.user.username : '') + ' · ' + (pl.track_count || 0) + ' szám' + (pl.sharing === 'private' ? ' · 🔒 privát' : '') + '</div></span></div>';
+      }).join('');
+      $$('#libList [data-pl]').forEach(function (row) { row.onclick = function () {
+        var pl = r.items[+row.getAttribute('data-pl')]; renderLib(null, '„' + pl.title + '” betöltése…');
+        SC.playlistTracks(pl.id).then(function (x) { libLoader = null; libNext = null; renderLib(x.tracks); toast('📃 ' + x.title + ' – ' + x.tracks.length + ' szám'); }).catch(function (e) { renderLib(null, 'Hiba: ' + e.message); });
+      }; });
+    }).catch(function (e) { renderLib(null, 'Hiba: ' + e.message); });
   }
   function showAnalyzed() {
     setTab('analyzed'); libLoader = null; libNext = null;
@@ -564,6 +600,7 @@ var UI = (function () {
   setTimeout(function () { if (!store('seenHelp_m')) { store('seenHelp_m', 1); openSheet('help'); } }, 500);
 
   return { C: C, toast: toast, shift: shift, sel: function () { return sel; }, loadTrack: loadTrack,
+    onScLogin: function (u) { toast('🔐 Bejelentkezve: ' + u.username, 3000); openSheet('lib'); showProfile(); },
     selectDeck: selectDeck, openSheet: openSheet, closeSheets: closeSheets, isOpen: isOpen, collect: collect, esc: esc, buzz: buzz, LET: LET, COL: COL,
     meta: meta, analyzed: function () { return analyzed; }, libList: function () { return libRaw; }, isLoading: function (d) { return loading[d]; }, side: function () { return side.slice(); }, midiStatus: function (t, ok) { var s = $('#midiSt'); s.textContent = t; s.style.color = ok ? '#3e3' : ''; } };
 })();

@@ -133,7 +133,16 @@ var Analysis = (function () {
     var first = ph / fps;
     while (first - 60 / rb > -0.001) first -= 60 / rb;
     if (first < 0) first += 60 / rb;
-    return { bpm: rb, grid0: first, conf: conf };
+    // tempo curve: best local BPM (±2 %) in 16 s windows every 8 s → shows drifting / live-played tempo
+    var curve = [], wl = Math.round(16 * fps), ws = Math.round(8 * fps);
+    for (var w0 = 0; w0 + wl <= n; w0 += ws) {
+      var sg = f.subarray(w0, w0 + wl), bb = rb, bsc = -1;
+      for (var xi = -14; xi <= 14; xi++) { var xb = rb * (1 + xi * 0.0014), sc2 = bestPhase(sg, 60 * fps / xb).score; if (sc2 > bsc) { bsc = sc2; bb = xb; } }
+      curve.push({ t: (w0 + wl / 2) / fps, bpm: Math.round(bb * 100) / 100, s: bsc });
+    }
+    var cm = 0, cv = 0, cn = 0; curve.forEach(function (c) { if (c.s > 0) { cm += c.bpm; cn++; } }); cm = cn ? cm / cn : rb;
+    curve.forEach(function (c) { if (c.s > 0) cv += (c.bpm - cm) * (c.bpm - cm); }); var std = cn ? Math.sqrt(cv / cn) : 0;
+    return { bpm: rb, grid0: first, conf: conf, curve: curve, std: std };
   }
 
   /* ---- key ---- */
@@ -275,6 +284,48 @@ var Analysis = (function () {
     return { grid0: g0, segs: segs, mixIn: mixIn, mixOut: mixOut, energy: energy, drop: drop1 ? drop1.s : null, brk: brk ? brk.s : null, outro: outro ? outro.s : null, kickDensity: kd };
   }
 
+  /* ---- mastering: integrated loudness (LUFS, EBU R128 gating), loudness range, sample peak, PLR,
+   *      clipping, stereo width + correlation ---- */
+  function mastering(buf) {
+    var MSR = 22050, len = Math.ceil(buf.duration * MSR), oc = new OfflineAudioContext(2, len, MSR), src = oc.createBufferSource();
+    src.buffer = buf;
+    var sh = oc.createBiquadFilter(); sh.type = 'highshelf'; sh.frequency.value = 1500; sh.gain.value = 4; // K-weighting stage 1
+    var hp = oc.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 38; hp.Q.value = 0.5;      // K-weighting stage 2
+    src.connect(sh); sh.connect(hp); hp.connect(oc.destination); src.start(0);
+    return oc.startRendering().then(function (r) {
+      var L = r.getChannelData(0), R = r.numberOfChannels > 1 ? r.getChannelData(1) : L;
+      function blocks(sec, step) {
+        var bl = Math.round(sec * MSR), st = Math.round(step * MSR), out = [];
+        for (var o = 0; o + bl <= L.length; o += st) { var e = 0; for (var i = o; i < o + bl; i += 2) e += L[i] * L[i] + R[i] * R[i]; out.push(e / (bl / 2)); }
+        return out;
+      }
+      function lufs(e) { return -0.691 + 10 * Math.log(e + 1e-12) / Math.LN10; }
+      var mo = blocks(0.4, 0.1).filter(function (e) { return lufs(e) > -70; }), I = -70;
+      if (mo.length) {
+        var m1 = 0; mo.forEach(function (e) { m1 += e; }); m1 /= mo.length;
+        var rel = lufs(m1) - 10, g2 = mo.filter(function (e) { return lufs(e) > rel; }), m2 = 0;
+        g2.forEach(function (e) { m2 += e; }); I = g2.length ? lufs(m2 / g2.length) : lufs(m1);
+      }
+      var stv = blocks(3, 1).map(lufs).filter(function (v) { return v > -70 && v > I - 20; }).sort(function (a, b) { return a - b; });
+      var lra = stv.length > 4 ? stv[Math.floor(stv.length * 0.95)] - stv[Math.floor(stv.length * 0.1)] : 0;
+      // peak, clipping, width on the original samples
+      var a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a, pk = 0, clips = 0, run = 0, sm = 0, ss = 0, sl = 0, sr = 0, slr = 0;
+      for (var i = 0; i < a.length; i++) {
+        var x = a[i], y = b[i], ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, m = ax > ay ? ax : ay;
+        if (m > pk) pk = m;
+        if (m >= 0.999) { run++; if (run === 3) clips++; } else run = 0;
+        if ((i & 3) === 0) { var M = x + y, S = x - y; sm += M * M; ss += S * S; sl += x * x; sr += y * y; slr += x * y; }
+      }
+      var peakDb = 20 * Math.log(pk + 1e-9) / Math.LN10;
+      return { lufs: Math.round(I * 10) / 10, lra: Math.round(lra * 10) / 10, peak: Math.round(peakDb * 10) / 10, plr: Math.round((peakDb - I) * 10) / 10,
+        clips: clips, width: ss / (sm + ss + 1e-12), corr: slr / Math.sqrt(sl * sr + 1e-12) };
+    });
+  }
+  function balance(R) {
+    var ch = [0, 1, 2].map(function (c) { var d = R.getChannelData(c), e = 0; for (var i = 0; i < d.length; i += 4) e += d[i] * d[i]; return e; });
+    var t = ch[0] + ch[1] + ch[2] + 1e-12; return { low: ch[0] / t, mid: ch[1] / t, high: ch[2] / t };
+  }
+
   function analyze(buf, onStage) {
     if (onStage) onStage('Hullámforma…');
     var R;
@@ -284,10 +335,13 @@ var Analysis = (function () {
       .then(function (x) { var k = key(R); if (onStage) onStage('Szerkezet…'); return tick().then(function () { return { wf: x.wf, t: x.t, k: k }; }); })
       .then(function (x) {
         var st = null; try { st = structure(R, x.t.bpm, x.t.grid0, x.wf.loud); } catch (e) { st = null; }
+        var bal = null; try { bal = balance(R); } catch (e) { bal = null; }
         R = null;
         var o = { wf: x.wf, bpm: x.t.bpm, grid0: x.t.grid0, bpmConf: x.t.conf, key: x.k.key, camelot: x.k.camelot, keyConf: x.k.conf, keyAlt: x.k.alt, loud: x.wf.loud, energy: 5 };
+        o.tempoCurve = x.t.curve; o.tempoStd = x.t.std; o.balance = bal;
         if (st) { o.grid0 = st.grid0; o.segs = st.segs; o.mixIn = st.mixIn; o.mixOut = st.mixOut; o.energy = st.energy; o.drop = st.drop; o.brk = st.brk; o.outro = st.outro; o.kick = st.kickDensity; }
-        return o;
+        if (onStage) onStage('Mastering…');
+        return mastering(buf).then(function (m) { o.master = m; return o; }, function () { return o; });
       });
   }
 

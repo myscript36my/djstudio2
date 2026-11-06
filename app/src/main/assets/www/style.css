@@ -150,3 +150,32 @@ button{touch-action:manipulation}
 .anaBar{display:block;height:5px;background:#2a2d33;border-radius:3px;overflow:hidden;margin:3px 0}.anaBar i{display:block;height:100%}
 .anaTl{display:block;width:100%;height:46px;margin-top:6px;background:#07080a;border-radius:6px}
 .anaSegs{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.anaSegs span{font-size:10px;color:#ccc;border-left:3px solid;padding:1px 5px;background:#1a1d22;border-radius:3px}
+/* 2.7: SoundCloud profile */
+.prof{padding:6px 4px}
+.profHead{display:flex;align-items:center;background:#16181c;border-radius:10px;padding:8px;margin-bottom:8px}
+.profHead img,.profHead .ph{width:52px;height:52px;border-radius:50%;object-fit:cover;background:#2a2d33;margin-right:10px;flex:none}
+.profHead .c1{flex:1;min-width:0}.profHead .pn{font-size:17px;color:#fff;font-weight:bold}.profHead .a{font-size:12px;color:#9a9}
+.profBtns{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.profBtns .sb{margin:0}
+.profSet{display:flex;margin-bottom:6px}
+/* 2.7: pro grid editor */
+.gpBody{flex:1;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.gpTop{display:flex;gap:8px;margin-bottom:6px;align-items:stretch}
+.gpBpm{width:150px;flex:none;background:#16181c;border-radius:8px;padding:6px 8px;display:flex;flex-direction:column}
+.gpBpm span{font-size:10px;color:#888;letter-spacing:.5px}
+.gpBpm input{width:100%;font-size:24px;font-weight:bold;color:#fff;background:#0c0d10;border:1px solid #333;border-radius:6px;padding:2px 6px;margin:3px 0}
+.gpBpm small{font-size:10px;color:#999;line-height:1.3}
+.gpCanv{flex:1;min-width:0;display:flex;flex-direction:column}
+#gpWave{width:100%;height:120px;border-radius:8px;display:block;touch-action:none;cursor:ew-resize}
+.gpZoom{display:flex;align-items:center;margin-top:4px}.gpZoom span{font-size:11px;color:#aaa;margin:0 8px 0 0}
+.gpStackW{width:190px;flex:none;display:flex;flex-direction:column}
+#gpStack{width:100%;height:120px;border-radius:8px;display:block}
+#gpOff{font-size:11px;margin-top:4px}
+#gridPro .grow .sb{margin-bottom:4px}
+/* 2.7: analyzer pro */
+.anaRow2{display:flex;gap:8px;margin-bottom:8px}
+.anaSgW{flex:1;min-width:0}.anaSgW small,.anaWheelW small,.anaTcW small{display:block;font-size:10px;color:#888;margin-top:2px}
+#anaSg{width:100%;height:170px;display:block;border-radius:8px;background:#000}
+.anaWheelW{width:190px;flex:none}
+#anaWheel{width:170px;height:170px;display:block;margin:0 auto}
+.anaM{margin-top:6px}
+.anaTcW{margin-top:6px}.anaTc{display:block;width:100%;height:40px;border-radius:6px}
