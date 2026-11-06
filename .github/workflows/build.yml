@@ -2,7 +2,11 @@ name: DJ Studio APK
 
 on:
   push:
+    branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -21,14 +25,21 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: APK for
+      - name: Build release APK
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: APK atnevez
+      - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk DJStudio-2.0.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: DJStudio-2.0-APK
           path: DJStudio-2.0.apk
-          
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: djstudio-build-${{ github.run_number }}
+          name: DJ Studio Build ${{ github.run_number }}
+          files: DJStudio-2.0.apk
+          make_latest: true
