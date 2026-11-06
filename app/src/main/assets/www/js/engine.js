@@ -2,7 +2,8 @@
 var Engine = (function () {
   var AC = window.AudioContext || window.webkitAudioContext;
   var ctx;
-  try { ctx = new AC({ sampleRate: 44100, latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
+  // use the device's native rate (44.1 or 48 kHz): forcing a rate makes Android resample and adds latency/glitches
+  try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
   var SR = ctx.sampleRate;
 
   function db(x) { return Math.pow(10, x / 20); }
@@ -672,17 +673,22 @@ var Engine = (function () {
       });
     },
     decode: function (ab) { return new Promise(function (res, rej) { ctx.decodeAudioData(ab, res, rej); }); },
-    resume: function () { if (ctx.state !== 'running') ctx.resume(); },
+    resume: function () { if (ctx.state !== 'running') { try { var p = ctx.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} } },
     canRecord: function () { return !!(recDest && window.MediaRecorder); },
     startRec: function () {
       if (!Engine.canRecord()) return false;
-      var chunks = [], mt = MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
-      var r = new MediaRecorder(recDest.stream, mt ? { mimeType: mt, audioBitsPerSecond: 256000 } : undefined);
+      if (window.AndroidBridge && AndroidBridge.prepareRecording) { try { AndroidBridge.prepareRecording(); } catch (e) {} }
+      var chunks = [], mt = '', cands = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+      if (MediaRecorder.isTypeSupported) for (var ci = 0; ci < cands.length && !mt; ci++) if (MediaRecorder.isTypeSupported(cands[ci])) mt = cands[ci];
+      var r;
+      try { r = new MediaRecorder(recDest.stream, mt ? { mimeType: mt, audioBitsPerSecond: 256000 } : undefined); }
+      catch (e) { try { r = new MediaRecorder(recDest.stream); } catch (e2) { return false; } }
       r.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
       r.onstop = function () {
-        var blob = new Blob(chunks, { type: r.mimeType || 'audio/webm' });
+        var type = r.mimeType || mt || 'audio/webm', ext = /ogg/.test(type) ? '.ogg' : /mp4|aac/.test(type) ? '.m4a' : '.webm';
+        var blob = new Blob(chunks, { type: type });
         if (window.AndroidBridge && AndroidBridge.beginFile) { // Android app: stream the file to native code in chunks
-          var name = 'DJStudio-mix-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.webm', CH = 384 * 1024, off = 0;
+          var name = 'DJStudio-mix-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + ext, CH = 384 * 1024, off = 0;
           AndroidBridge.beginFile(name);
           (function next() {
             if (off >= blob.size) { var where = AndroidBridge.endFile(); if (window.UI && UI.toast) UI.toast('Mix mentve: ' + where, 5000); return; }
@@ -692,7 +698,7 @@ var Engine = (function () {
           return;
         }
         var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-        a.download = 'mix-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.webm'; document.body.appendChild(a); a.click();
+        a.download = 'mix-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + ext; document.body.appendChild(a); a.click();
         setTimeout(function () { a.remove(); }, 1000);
       };
       r.start(1000); Engine.rec = r; Engine.recStart = Date.now(); return true;

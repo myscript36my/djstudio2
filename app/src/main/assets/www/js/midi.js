@@ -98,6 +98,7 @@ var MIDI = (function () {
         handle({ data: bytes.slice(i, i + len) }); i += len;
       }
     },
+    unsupported: function () { stat('MIDI: ezen az eszközön nem támogatott (Android 6.0+ kell)'); },
     device: function (name) { stat(name ? 'MIDI: ' + name : 'MIDI: nincs eszköz', !!name); if (name) UI.toast('Kontroller csatlakoztatva: ' + name); }
   };
 })();

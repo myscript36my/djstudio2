@@ -1,4 +1,4 @@
-/* DJ Studio 2.0 – touch UI for Android phones and tablets */
+/* DJ Studio 3.0 – touch UI for Android phones and tablets */
 var UI = (function () {
   var E = Engine, DK = E.decks;
   var LET = ['A', 'B', 'C', 'D'], COL = ['#00c3ff', '#ff8a00', '#38d838', '#e040fb'];
@@ -232,7 +232,7 @@ var UI = (function () {
     scale = s; RW = rw; RH = rh;
     app.style.width = rw + 'px'; app.style.height = rh + 'px'; app.style.transform = 'scale(' + s + ')';
     var k = s * dpr;
-    WH = Math.round(96 + Math.max(0, rh - 470) * 0.45); wv.style.height = WH + 'px';
+    WH = Math.round(Math.min(240, 96 + Math.max(0, rh - 470) * 0.45)); // capped: tall / portrait screens (tablets, foldables) wv.style.height = WH + 'px';
     wv.width = Math.round(rw * k); wv.height = Math.round(WH * k);
     R.forEach(function (r, d) {
       var ow = r.ov.clientWidth || 300; r.ov.width = Math.round(ow * k); r.ov.height = Math.round(22 * k); r.ovSig = ''; r.ovImg = null;

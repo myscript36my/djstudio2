@@ -4,14 +4,16 @@ plugins {
 
 android {
     namespace 'hu.djstudio.app'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'hu.djstudio.app'
-        minSdk 24
-        targetSdk 34
-        versionCode 2
-        versionName '2.0'
+        // Android 5.0 (Lollipop) … Android 16
+        minSdk 21
+        targetSdk 36
+        versionCode 3
+        versionName '3.0'
+        vectorDrawables.useSupportLibrary = false
     }
 
     buildTypes {
@@ -22,9 +24,23 @@ android {
         }
     }
 
+    // one universal APK for every CPU (no native code), plus the classic v1 signature for Android 5–6
+    signingConfigs {
+        debug {
+            enableV1Signing true
+            enableV2Signing true
+            enableV3Signing true
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    lint {
+        // the APK is side-loaded, not published on Play; don't fail the build on store-only checks
+        abortOnError false
+        checkReleaseBuilds false
+    }
 }

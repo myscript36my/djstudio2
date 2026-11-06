@@ -1,53 +1,113 @@
 package hu.djstudio.app;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.media.AudioManager;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.view.DisplayCutout;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 /**
- * DJ Studio 2.0 – a full-screen WebView host for the bundled web app.
- * Adds: local file picker, SoundCloud access from the bundled page, native USB-MIDI
- * (DDJ-1000) bridge, saving mix recordings, keep-screen-on and the back button.
+ * DJ Studio 3.0 – a full-screen WebView host for the bundled web app.
+ * Works from Android 5.0 (API 21) up to Android 16 (API 36): predictive back, edge-to-edge,
+ * display cutouts, resizable windows / foldables, background playback (foreground service),
+ * native USB-MIDI (API 23+), mix recording to Downloads, renderer-crash recovery.
  */
 public class MainActivity extends Activity {
+    static final String VERSION = "3.0";
     private static final int FILE_REQ = 42;
+    private static final int PERM_REQ = 43;
+
+    private FrameLayout root;
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private MidiBridge midi;
+    private Object backCallback; // OnBackInvokedCallback on API 33+
+    private boolean serviceOn = false;
+    private boolean askedNotif = false;
+
+    private final BroadcastReceiver noisy = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())) {
+                js("window.onAndroidEvent && onAndroidEvent('noisy')");
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
 
+        root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF000000);
+        setContentView(root);
+        applyCutoutPadding();
+        createWebView(state);
+        hideSystemUi();
+        registerBack();
+
+        try {
+            IntentFilter f = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisy, f, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(noisy, f);
+        } catch (Exception ignored) { }
+
+        if (Build.VERSION.SDK_INT >= 23) {
+            midi = new MidiBridge(this, web);
+            midi.start();
+        }
+    }
+
+    private void createWebView(Bundle state) {
         web = new WebView(this);
         web.setBackgroundColor(0xFF0C0D10);
-        setContentView(web);
-        hideSystemUi();
+        root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
         s.setAllowFileAccess(true);
         s.setAllowContentAccess(true);
         // the bundled page (file://) must be able to call the SoundCloud API and stream servers
@@ -59,6 +119,15 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false); // local assets only
+        if (Build.VERSION.SDK_INT >= 29) web.setForceDarkAllowed(false); // keep the app's own colours
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -68,7 +137,10 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("audio/*");
+                // some file managers only list "audio/*" for known MIME types; offer the common ones explicitly
+                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "application/ogg", "application/octet-stream"});
                 i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                i.putExtra(Intent.EXTRA_LOCAL_ONLY, false);
                 try {
                     startActivityForResult(Intent.createChooser(i, "Zene kiválasztása"), FILE_REQ);
                 } catch (Exception e) {
@@ -86,41 +158,125 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (midi != null) midi.announce();
+                boolean midiOk = Build.VERSION.SDK_INT >= 23 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_MIDI);
+                if (!midiOk) js("window.MIDI && MIDI.unsupported && MIDI.unsupported()");
+                else if (midi != null) midi.announce();
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                return openExternal(req.getUrl());
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return openExternal(Uri.parse(url));
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // the WebView renderer crashed or was killed for memory: rebuild instead of crashing the app
+                if (view == web) {
+                    root.removeView(web);
+                    web.destroy();
+                    web = null;
+                    createWebView(null);
+                    if (midi != null) midi.setWebView(web);
+                }
+                return true;
             }
         });
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
-        web.loadUrl("file:///android_asset/www/index.html");
+        if (state == null || web.restoreState(state) == null) {
+            web.loadUrl("file:///android_asset/www/index.html");
+        }
+    }
 
-        midi = new MidiBridge(this, web);
-        midi.start();
+    /** Links that leave the app (e.g. SoundCloud pages) open in the browser. */
+    private boolean openExternal(Uri uri) {
+        if (uri == null) return false;
+        String sc = uri.getScheme();
+        if ("file".equals(sc) || "about".equals(sc) || "data".equals(sc) || "blob".equals(sc)) return false;
+        try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { }
+        return true;
     }
 
     /** Methods callable from JavaScript as window.AndroidBridge.* */
     private class Bridge {
         private OutputStream out;
         private String where = "";
+        private File legacyFile;
 
         @JavascriptInterface
-        public String version() { return "2.0"; }
+        public String version() { return VERSION; }
+
+        @JavascriptInterface
+        public int sdk() { return Build.VERSION.SDK_INT; }
+
+        @JavascriptInterface
+        public String device() { return Build.MANUFACTURER + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE; }
+
+        @JavascriptInterface
+        public boolean midiSupported() {
+            return Build.VERSION.SDK_INT >= 23 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_MIDI);
+        }
+
+        /** Called by the page whenever the "something is playing / recording" state changes. */
+        @JavascriptInterface
+        public void setActive(final boolean active, final String text) {
+            runOnUiThread(() -> {
+                if (active) {
+                    maybeAskNotifications();
+                    PlaybackService.start(MainActivity.this, text);
+                    serviceOn = true;
+                } else if (serviceOn) {
+                    PlaybackService.stop(MainActivity.this);
+                    serviceOn = false;
+                }
+            });
+        }
+
+        /** Android 6–9 only: ask for storage so mixes go to the public Downloads folder. */
+        @JavascriptInterface
+        public void prepareRecording() {
+            if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29
+                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, PERM_REQ));
+            }
+        }
 
         @JavascriptInterface
         public void beginFile(String name) {
             closeQuietly();
+            legacyFile = null;
+            String mime = name.endsWith(".ogg") ? "audio/ogg" : name.endsWith(".m4a") || name.endsWith(".mp4") ? "audio/mp4" : name.endsWith(".wav") ? "audio/wav" : "audio/webm";
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
                     ContentValues v = new ContentValues();
                     v.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                    v.put(MediaStore.Downloads.MIME_TYPE, "audio/webm");
+                    v.put(MediaStore.Downloads.MIME_TYPE, mime);
                     v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DJ Studio");
                     Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                     out = uri == null ? null : getContentResolver().openOutputStream(uri);
                     where = "Letöltések/DJ Studio/" + name;
                 } else {
-                    File dir = getExternalFilesDir(Environment.DIRECTORY_MUSIC);
-                    if (dir != null && !dir.exists()) dir.mkdirs();
+                    File dir = null;
+                    boolean publicOk = Build.VERSION.SDK_INT < 23
+                            || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+                    if (publicOk) {
+                        @SuppressWarnings("deprecation")
+                        File pub = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "DJ Studio");
+                        if (pub.exists() || pub.mkdirs()) dir = pub;
+                    }
+                    if (dir == null) {
+                        dir = getExternalFilesDir(Environment.DIRECTORY_MUSIC);
+                        if (dir == null) dir = getFilesDir();
+                        if (!dir.exists()) dir.mkdirs();
+                    }
                     File f = new File(dir, name);
                     out = new FileOutputStream(f);
+                    legacyFile = f;
                     where = f.getAbsolutePath();
                 }
             } catch (Exception e) {
@@ -143,6 +299,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String endFile() {
             closeQuietly();
+            if (legacyFile != null) {
+                try { MediaScannerConnection.scanFile(MainActivity.this, new String[]{legacyFile.getAbsolutePath()}, null, null); } catch (Exception ignored) { }
+                legacyFile = null;
+            }
             return where;
         }
 
@@ -151,6 +311,15 @@ public class MainActivity extends Activity {
                 try { out.flush(); out.close(); } catch (Exception ignored) { }
                 out = null;
             }
+        }
+    }
+
+    /** Android 13+: the playback notification needs permission (the service runs even if denied). */
+    private void maybeAskNotifications() {
+        if (askedNotif || Build.VERSION.SDK_INT < 33) return;
+        askedNotif = true;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, PERM_REQ);
         }
     }
 
@@ -174,8 +343,19 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
-    @Override
-    public void onBackPressed() {
+    /* ---------- back button / gesture ---------- */
+
+    /** Android 13+ (and required with targetSdk 36): predictive back goes through OnBackInvokedCallback. */
+    private void registerBack() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            OnBackInvokedCallback cb = this::handleBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            backCallback = cb;
+        }
+    }
+
+    private void handleBack() {
+        if (web == null) { finish(); return; }
         // let the web app close panels first; leave only when it says so
         web.evaluateJavascript("(window.onAndroidBack ? String(window.onAndroidBack()) : 'false')", value -> {
             if (!"\"true\"".equals(value)) finish();
@@ -183,24 +363,100 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        handleBack(); // Android 5–12
+    }
+
+    /* ---------- full screen / cutouts ---------- */
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemUi();
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        hideSystemUi();
+        root.requestApplyInsets();
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean inMultiWindow, Configuration c) {
+        super.onMultiWindowModeChanged(inMultiWindow, c);
+        hideSystemUi();
+    }
+
     @SuppressWarnings("deprecation")
     private void hideSystemUi() {
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN);
+        }
+    }
+
+    /** Keep buttons out from under camera holes / notches (the background still fills the screen). */
+    private void applyCutoutPadding() {
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l = 0, t = 0, r = 0, b = 0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets ci = insets.getInsets(WindowInsets.Type.displayCutout());
+                l = ci.left; t = ci.top; r = ci.right; b = ci.bottom;
+            } else if (Build.VERSION.SDK_INT >= 28) {
+                DisplayCutout dc = insets.getDisplayCutout();
+                if (dc != null) { l = dc.getSafeInsetLeft(); t = dc.getSafeInsetTop(); r = dc.getSafeInsetRight(); b = dc.getSafeInsetBottom(); }
+            }
+            v.setPadding(l, t, r, b);
+            return insets;
+        });
+    }
+
+    /* ---------- lifecycle ---------- */
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemUi();
+        js("window.onAndroidEvent && onAndroidEvent('resume')");
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (web != null) web.saveState(out);
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        js("window.onAndroidEvent && onAndroidEvent('lowmem')");
+    }
+
+    private void js(final String code) {
+        if (web != null) runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
     }
 
     @Override
     protected void onDestroy() {
+        try { unregisterReceiver(noisy); } catch (Exception ignored) { }
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackInvokedCallback) backCallback);
+        }
+        if (serviceOn) PlaybackService.stop(this);
         if (midi != null) midi.stop();
         if (web != null) web.destroy();
         super.onDestroy();

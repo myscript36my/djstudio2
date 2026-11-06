@@ -17,11 +17,12 @@ import java.util.List;
 
 /**
  * Forwards USB-MIDI messages (e.g. Pioneer DDJ-1000) to the web app: window.MIDI.inject([...]).
- * Android WebView has no Web MIDI, so the native android.media.midi API is used instead.
+ * Android WebView has no Web MIDI, so the native android.media.midi API (Android 6.0+) is used instead.
+ * Devices that are re-plugged are opened again; the same device is never opened twice.
  */
 public class MidiBridge {
     private final Context ctx;
-    private final WebView web;
+    private WebView web;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<MidiDevice> devices = new ArrayList<>();
     private final List<MidiOutputPort> ports = new ArrayList<>();
@@ -45,6 +46,13 @@ public class MidiBridge {
 
             @Override
             public void onDeviceRemoved(MidiDeviceInfo info) {
+                for (int i = devices.size() - 1; i >= 0; i--) {
+                    MidiDevice d = devices.get(i);
+                    if (d.getInfo().getId() == info.getId()) {
+                        try { d.close(); } catch (Exception ignored) { }
+                        devices.remove(i);
+                    }
+                }
                 lastName = null;
                 js("window.MIDI && MIDI.device(null)");
             }
@@ -53,6 +61,7 @@ public class MidiBridge {
 
     private void open(final MidiDeviceInfo info) {
         if (info.getOutputPortCount() == 0) return; // we only need ports that send data to us
+        for (MidiDevice d : devices) if (d.getInfo().getId() == info.getId()) return;
         manager.openDevice(info, device -> {
             if (device == null) return;
             devices.add(device);
@@ -82,13 +91,18 @@ public class MidiBridge {
         }, main);
     }
 
+    /** The WebView was rebuilt after a renderer crash. */
+    public void setWebView(WebView w) {
+        web = w;
+    }
+
     /** Tell the page which controller is connected (also called after the page has loaded). */
     public void announce() {
         if (lastName != null) js("window.MIDI && MIDI.device('" + lastName + "')");
     }
 
     private void js(final String code) {
-        main.post(() -> web.evaluateJavascript(code, null));
+        main.post(() -> { if (web != null) web.evaluateJavascript(code, null); });
     }
 
     public void stop() {

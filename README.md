@@ -1,8 +1,26 @@
-# DJ Studio 2.0 – Android
+# DJ Studio 3.0 – Android
 
 Érintőképernyős DJ alkalmazás telefonra és tabletre: 4 deck, jog wheel, SYNC, hot cue, loop,
 19 Beat FX, 6 Color FX, Master Tempo, beatgrid szerkesztő, SoundCloud-keresés, saját zenék,
 felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
+
+## Újdonságok a 3.0-ban – teljes Android-kompatibilitás
+
+| Terület | 3.0 |
+|---|---|
+| Android-verziók | **Android 5.0 (API 21) – Android 16 (API 36)**, egyetlen univerzális APK (minden CPU-ra) |
+| Vissza gomb / gesztus | Android 13+ „prediktív vissza” (OnBackInvokedCallback), régebbin a klasszikus gomb |
+| Teljes képernyő | Új WindowInsetsController (Android 11+), régi rendszereken az immersive mód |
+| Notch / kameralyuk | A gombok nem csúsznak a kivágás alá (Android 9+) |
+| Tablet, összehajtható, Chromebook, DeX | Átméretezhető ablak, osztott képernyő; álló módban is használható (Android 16 nagy kijelzőn nem engedi a fekvő zárolást) – a mix nem indul újra elforgatáskor/átméretezéskor |
+| Háttérben futás | Ha szól egy deck vagy felvétel megy, a mix a kikapcsolt képernyővel / másik appra váltva is folytatódik (értesítéssel) |
+| Fejhallgató kihúzása | Figyelmeztetés, ha a hang hirtelen a hangszóróra kerül |
+| Hang | A készülék saját mintavételi frekvenciáját használja (44,1 / 48 kHz) → kisebb késleltetés, kevesebb recsegés |
+| Felvétel | WebM/Opus, ha nincs: OGG vagy M4A. Android 10+: *Letöltések/DJ Studio*; Android 5–9: szintén a Letöltésekbe (engedélykéréssel) |
+| MIDI | USB-MIDI Android 6.0+-tól, újra-csatlakoztatás kezelése; régebbi rendszeren érthető üzenet |
+| Régi WebView | Pótló kódok (polyfill) régi Android System WebView-hoz; ha túl régi, az app megmondja, mit kell frissíteni |
+| Stabilitás | Ha a WebView-motor összeomlik (pl. kevés memória), az app újraépíti, nem lép ki |
+| Ikon | Adaptív és tematikus (Android 13+) ikon, éles ikon minden képsűrűségen |
 
 ## APK készítése GitHubon (nem kell semmit telepíteni)
 
@@ -14,7 +32,7 @@ felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
    - Ha a `.github` mappa nem látszik (rejtett), lásd lent az „Ha nincs Actions” részt.
 5. Kattints fent az **Actions** fülre. A „DJ Studio APK” már fut (kb. 4–6 perc).
 6. Ha zöld pipa lett, kattints rá, és lent az **Artifacts** résznél töltsd le a
-   **DJStudio-2.0-APK** fájlt. Ebben van a `DJStudio-2.0.apk`.
+   **DJStudio-3.0-APK** fájlt. Ebben van a `DJStudio-3.0.apk`.
 
 **Ha nincs Actions:** Actions fül → **set up a workflow yourself** → másold be a
 `.github/workflows/build.yml` tartalmát → **Commit changes**.
@@ -24,6 +42,9 @@ felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
 1. Másold az APK-t a telefonra (vagy töltsd le közvetlenül a telefonon).
 2. Nyisd meg → engedélyezd az **Ismeretlen forrásból származó alkalmazások** telepítését.
 3. Telepítés → megnyitás. A Play Protect figyelmeztethet (nem a Play Áruházból jön) → „Telepítés mindenképp”.
+4. Android 13+: az első lejátszáskor engedélyezd az **értesítéseket** – így látszik, hogy a mix a háttérben is szól.
+5. Ha a telepítés „ütközés” hibával leáll, előbb töröld a régi (2.0) verziót – minden GitHub-build saját aláíró kulcsot kap.
+6. Ha az app azt írja, hogy a WebView túl régi: Play Áruház → **Android System WebView** és **Chrome** frissítése.
 
 ## Android Studióval
 

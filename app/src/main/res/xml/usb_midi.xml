@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- USB Audio class / MIDI streaming interfaces (class 1, subclass 3) -->
+    <usb-device class="1" subclass="3" />
+    <!-- Pioneer DJ (AlphaTheta) controllers -->
+    <usb-device vendor-id="11123" /> <!-- 0x2B73 Pioneer DJ -->
+    <usb-device vendor-id="2276" />  <!-- 0x08E4 Pioneer -->
+</resources>

@@ -2,14 +2,14 @@
 <html lang="hu"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0c0d10">
-<title>DJ Studio 2.0</title>
+<title>DJ Studio 3.0</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app">
   <div id="top">
     <button class="tb pri" data-c="lib">☰ Zenék</button>
-    <div id="logo">DJ<b>STUDIO</b> <small>2.0</small></div>
+    <div id="logo">DJ<b>STUDIO</b> <small>3.0</small></div>
     <div id="midiSt" class="tl"></div>
     <div class="sp"></div>
     <button class="tb" data-c="colorType">COLOR: FILTER</button>
@@ -67,6 +67,7 @@
     <div class="srow"><span>Rezgés gombnyomáskor</span><div data-set="vib"><button class="sb" data-v="1">Be</button><button class="sb" data-v="0">Ki</button></div></div>
     <div class="srow"><span>Hullámforma nagyítás</span><div><button class="sb" data-c="zoomOut">－</button><button class="sb" data-c="zoomIn">＋</button></div></div>
     <div class="srow"><span>MIDI (DDJ-1000)</span><div><button class="sb" data-c="learn">MIDI tanítás</button><button class="sb" id="midiReset">Alaphelyzet</button></div></div>
+    <div class="srow"><span>Eszköz</span><div id="devInfo" class="hintl"></div></div>
   </div>
 
   <div id="help" class="sheet"><div class="shead"><h2>? Gyors útmutató</h2><div class="sp"></div><button class="sb close" data-close="help">✕</button></div>
@@ -90,10 +91,12 @@
 <script>
 function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
 </script>
+<script src="js/compat.js"></script>
 <script src="js/sc.js"></script>
 <script src="js/analysis.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/wave.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/midi.js"></script>
+<script src="js/android.js"></script>
 </body></html>
