@@ -57,6 +57,22 @@ var UI = (function () {
     btn(p + 'key0', function () { D.setKeyShift(0); });
     btn(p + 'keySync', function () { if (!D.keySync()) toast('KEY SYNC-hez kell egy másik MASTER deck'); else toast(LET[d] + ' hangnem: ' + D.camelotNow()); });
     btn(p + 'grid', function () { openGrid(d); });
+    /* STEM: vocal / drums / bass / melody */
+    var stemPct = [null, null, null, null];
+    function stemRun(pr) {
+      if (!D.buf) { toast('Előbb tölts be egy számot'); return; }
+      if (!window.Stems || !Stems.supported()) { toast('A sávbontáshoz frissítsd az Android System WebView-t', 3500); return; }
+      var first = !Stems.has(D) && !Stems.busy(D);
+      if (first) toast(LET[d] + ': sávbontás számítása… (egyszer kell számonként)', 2500);
+      pr(function (f) { stemPct[d] = Math.round(f * 100); }).then(function () { if (first) toast(LET[d] + ': STEM kész', 1200); }, function (e) { toast(e && e.message ? e.message : String(e), 4000); }).then(function () { stemPct[d] = null; });
+    }
+    D.stemPct = function () { return stemPct[d]; };
+    ['V', 'D', 'B', 'M'].forEach(function (k, i) {
+      btn(p + 'stem' + k, function () { stemRun(function (cb) { return Stems.set(D, i, Stems.get(D, i) > 0.5 ? 0 : 1, cb); }); }, function () { return !window.Stems || Stems.get(D, i) > 0.5; });
+    });
+    btn(p + 'stemAca', function () { stemRun(function (cb) { return Stems.setAll(D, [1, 0, 0, 0], cb); }); });
+    btn(p + 'stemInst', function () { stemRun(function (cb) { return Stems.setAll(D, [0, 1, 1, 1], cb); }); });
+    btn(p + 'stemAll', function () { if (window.Stems && D.stem) Stems.setAll(D, [1, 1, 1, 1]); });
     reg(p + 'pitch', { type: 'sld', min: -1, max: 1, def: 0, get: function () { return D.pitch / D.range; }, set: function (v) { if (D.sync && !D.isMaster) { toast('SYNC bekapcsolva – a tempót a MASTER adja'); return; } D.setPitch(v * D.range); } });
     ['trim', 'hi', 'mid', 'low', 'filter'].forEach(function (k) { knob(p + k, -1, 1, 0, function () { return D.vals[k]; }, function (v) { D.setVal(k, v); }); });
     reg(p + 'fader', { type: 'vsld', min: 0, max: 1, def: 1, get: function () { return D.fader; }, set: function (v) { D.setFader(v); } });
@@ -105,7 +121,7 @@ var UI = (function () {
       '<div class="dbody"><div class="jogw"><canvas class="jog" data-jog="' + d + '"></canvas></div><div class="ctl">' +
       '<div class="row">' + b('cue', 'CUE', 'cue big') + b('play', '▶', 'play big') + '</div>' +
       '<div class="row">' + b('sync', 'SYNC') + b('master', 'MASTER', 'mst') + b('quant', 'Q', 'sm') + b('grid', 'GRID', 'sm') + '</div>' +
-      '<div class="tabs"><button class="tab on" data-tab="hot">HOT CUE</button><button class="tab" data-tab="loop">LOOP</button><button class="tab" data-tab="fx">FX</button><button class="tab" data-tab="tempo">TEMPO</button></div>' +
+      '<div class="tabs"><button class="tab on" data-tab="hot">HOT CUE</button><button class="tab" data-tab="loop">LOOP</button><button class="tab" data-tab="fx">FX</button><button class="tab" data-tab="tempo">TEMPO</button><button class="tab" data-tab="stem">STEM</button></div>' +
       '<div class="pane on" data-pane="hot"><div class="pads">';
     for (var i = 0; i < 8; i++) h += '<button class="pad" data-c="' + p + 'hot' + i + '">' + (i + 1) + '</button>';
     h += '</div></div>' +
@@ -118,6 +134,9 @@ var UI = (function () {
       '<div class="pane" data-pane="tempo"><div class="row"><span class="lbl">TEMPO</span><div class="sld" data-c="' + p + 'pitch"><div class="tr"></div><div class="ctr"></div><div class="th"></div></div></div>' +
       '<div class="row">' + b('range', '±8%') + b('pitch0', '0%') + b('mt', 'MT', 'lp') + b('keySync', 'K-SYNC') + '</div>' +
       '<div class="row">' + b('keyDown', '♭ −') + b('key0', 'KEY 0') + b('keyUp', '♯ +') + '</div></div>' +
+      '<div class="pane" data-pane="stem"><div class="row">' + b('stemV', 'VOKÁL', 'lp stm') + b('stemD', 'DOB', 'lp stm') + '</div>' +
+      '<div class="row">' + b('stemB', 'BASSZUS', 'lp stm') + b('stemM', 'DALLAM', 'lp stm') + '</div>' +
+      '<div class="row">' + b('stemAca', 'ACAPELLA') + b('stemInst', 'INSTR.') + b('stemAll', 'MIND') + '</div></div>' +
       '</div></div>';
     return h;
   }
@@ -335,6 +354,7 @@ var UI = (function () {
           else if (k === 'xf') txt = 'X: ' + D.xfAssign;
           else if (k === 'jumpSize') txt = D.jumpBeats + ' ütem';
           else if (k === 'play') txt = D.playing ? '❚❚' : '▶';
+          else if (k.indexOf('stem') === 0 && k.length === 5) { var sp = D.stemPct && D.stemPct(); txt = (sp != null ? sp + '% ' : '') + { V: 'VOKÁL', D: 'DOB', B: 'BASSZUS', M: 'DALLAM' }[k.charAt(4)]; }
           else if (k.indexOf('hot') === 0) { var hn = +k.slice(3), set = D.hot[hn] != null; if (el._set !== set) { el._set = set; el.classList.toggle('set', set); el.style.background = set ? HOTC[hn] : ''; } }
         } else if (o.id === 'colorType') txt = 'COLOR: ' + E.COLOR[S.color];
         if (txt != null) setText(el, txt);
@@ -470,7 +490,7 @@ var UI = (function () {
       if (run.stop) return; if (i >= q.length) { anaRun = null; btnEl.textContent = '⚡ Lista elemzése'; toast('Elemzés kész'); return; }
       var t = q[i++], id = meta(t).id; btnEl.textContent = '■ ' + i + '/' + q.length;
       (t.local ? readFile(t.file) : SC.download(t).then(function (r) { return r.data; })).then(function (ab) { return E.decode(ab); }).then(function (buf) { return Analysis.analyze(buf); })
-        .then(function (an) { analyzed[id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: t.full_duration } }; store('analyzed', analyzed); renderLib(); })
+        .then(function (an) { analyzed[id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: t.full_duration } }; store('analyzed', analyzed); renderLib(); })
         .catch(function () {}).then(function () { setTimeout(next, 250); });
     })();
   };
@@ -489,16 +509,17 @@ var UI = (function () {
 
   function cacheSet(id, an) { cache[id] = an; cacheKeys.push(id); if (cacheKeys.length > 8) delete cache[cacheKeys.shift()]; }
   function loadTrack(d, t) {
-    if (!t) return; var D = DK[d];
-    if (D.playing || D.special) { toast('A(z) ' + LET[d] + ' deck szól – előbb állítsd meg', 3000); return; }
-    if (loading[d]) { toast('A(z) ' + LET[d] + ' deck még tölt…'); return; }
+    if (!t) return Promise.resolve(false); var D = DK[d];
+    if (D.playing || D.special) { toast('A(z) ' + LET[d] + ' deck szól – előbb állítsd meg', 3000); return Promise.resolve(false); }
+    if (loading[d]) { toast('A(z) ' + LET[d] + ' deck még tölt…'); return Promise.resolve(false); }
     E.resume(); buzz();
     if (side.indexOf(d) < 0) { side[d % 2] = d; applySides(); }
     closeSheets(); selectDeck(d);
     loading[d] = true; prog[d] = 0; var m = meta(t), r = R[d];
     r.tt.textContent = m.title; stat[d] = 'Letöltés…';
     var p = t.local ? readFile(t.file) : SC.download(t, function (f) { prog[d] = f * 0.7; stat[d] = 'Letöltés ' + Math.round(f * 100) + '%'; }).then(function (x) { if (x.snip) toast('Csak 30 mp-es előnézet (Go+ szám)', 4000); return x.data; });
-    p.then(function (ab) { stat[d] = 'Dekódolás…'; prog[d] = 0.75; return E.decode(ab); })
+    var ok = false;
+    return p.then(function (ab) { stat[d] = 'Dekódolás…'; prog[d] = 0.75; return E.decode(ab); })
       .then(function (buf) {
         var c = cache[m.id]; if (c && Math.abs(c.dur - buf.duration) < 1) return [buf, c];
         stat[d] = 'Elemzés…'; prog[d] = 0.85;
@@ -510,14 +531,15 @@ var UI = (function () {
         m.dur = buf.duration; D.load(buf, m, an); D.keyLock = S.mt === '1'; D.applyShift(); restoreMem(D);
         if (S.ag === '1' && an.loud != null) D.setVal('trim', clamp(-10 - an.loud, -12, 12) / 12);
         prerenderOverview(d); Wave.prewarm(an, S.theme, Wave.ZOOMS[S.zoomI], D.pos()); invalidate();
-        analyzed[m.id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: m.dur * 1000 } };
+        analyzed[m.id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: m.dur * 1000 } };
         store('analyzed', analyzed);
         stat[d] = ''; r.tt.textContent = m.title; r.ta.textContent = m.artist; renderLibMarks();
         if (!E.masterDeck()) E.electMaster();
-        toast(LET[d] + ': ' + an.bpm + ' BPM · ' + an.camelot);
+        toast(LET[d] + ': ' + an.bpm + ' BPM · ' + an.camelot); ok = true;
+        if (window.AI && AI.onLoaded) AI.onLoaded(d, t);
       })
       .catch(function (e) { stat[d] = 'Hiba – próbáld újra'; toast('Betöltési hiba: ' + (e && e.message ? e.message : e), 4500); })
-      .then(function () { loading[d] = false; prog[d] = 0; });
+      .then(function () { loading[d] = false; prog[d] = 0; return ok; });
   }
 
   /* ---------- Android back button ---------- */
@@ -536,5 +558,7 @@ var UI = (function () {
   SC.ensureCid().catch(function () {});
   setTimeout(function () { if (!store('seenHelp_m')) { store('seenHelp_m', 1); openSheet('help'); } }, 500);
 
-  return { C: C, toast: toast, shift: shift, sel: function () { return sel; }, loadTrack: loadTrack, midiStatus: function (t, ok) { var s = $('#midiSt'); s.textContent = t; s.style.color = ok ? '#3e3' : ''; } };
+  return { C: C, toast: toast, shift: shift, sel: function () { return sel; }, loadTrack: loadTrack,
+    selectDeck: selectDeck, openSheet: openSheet, closeSheets: closeSheets, isOpen: isOpen, collect: collect, esc: esc, buzz: buzz, LET: LET, COL: COL,
+    meta: meta, analyzed: function () { return analyzed; }, libList: function () { return libRaw; }, isLoading: function (d) { return loading[d]; }, side: function () { return side.slice(); }, midiStatus: function (t, ok) { var s = $('#midiSt'); s.textContent = t; s.style.color = ok ? '#3e3' : ''; } };
 })();

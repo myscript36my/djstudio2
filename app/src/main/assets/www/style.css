@@ -66,7 +66,7 @@ button{touch-action:manipulation}
 .b.fxn{flex:2.2;background:#323743;color:#fff}
 .b.sm{flex:.6}
 .tabs{display:flex;margin:4px 0 4px;flex:none}
-.tab{flex:1;white-space:nowrap;background:none;border:0;border-bottom:2px solid #2a2d33;color:#888;font-size:11px;height:22px;letter-spacing:.5px}
+.tab{flex:1;min-width:0;white-space:nowrap;overflow:hidden;background:none;border:0;border-bottom:2px solid #2a2d33;color:#888;font-size:10.5px;height:22px;letter-spacing:0;padding:0 2px}
 .tab.on{color:#fff;border-bottom-color:#00c3ff}
 .pane{display:none;flex:1;min-height:0;flex-direction:column}
 .pane.on{display:flex}
@@ -124,3 +124,13 @@ button{touch-action:manipulation}
 #settings,#help{overflow-y:auto;touch-action:pan-y}
 .hcols{display:flex}.hcols>div{flex:1;padding-right:20px}.hcols p{font-size:13px;margin:6px 0;line-height:1.35}
 #toast{position:absolute;top:44px;left:50%;transform:translateX(-50%);background:#2c2f36;color:#fff;font-size:14px;padding:8px 16px;border-radius:9px;display:none;z-index:30;border:1px solid #555;max-width:80%;text-align:center}
+/* 3.0: MI asszisztens + STEM */
+.tb.ai{background:#3a2a66;color:#fff}.tb.ai.on{background:#7a4dff;box-shadow:none}
+.aiBody{flex:1;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+.aiH{font-size:14px;color:#fff;margin:12px 0 4px}
+.aiHelp{font-size:12px;color:#aaa;line-height:1.5;margin:4px 0}.aiHelp b{color:#ddd}
+.aiS{width:44px;height:28px;border-radius:6px;color:#fff;font-size:12px;font-weight:bold;display:flex;align-items:center;justify-content:center;margin-right:8px;flex:none}
+#aiRec .lr .c1 .a{white-space:normal}
+#amStat{width:auto !important;color:#7fd !important}
+.b.stm{font-weight:bold;letter-spacing:.5px}
+.b.stm:not(.on){background:#3a1d1d;color:#f77}

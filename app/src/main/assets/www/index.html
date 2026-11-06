@@ -12,6 +12,8 @@
     <div id="logo">DJ<b>STUDIO</b> <small>3.0</small></div>
     <div id="midiSt" class="tl"></div>
     <div class="sp"></div>
+    <button class="tb ai" data-c="ai">🤖 MI</button>
+    <button class="tb" data-c="voice">🎤</button>
     <button class="tb" data-c="colorType">COLOR: FILTER</button>
     <div class="knob xs" data-c="colorParam"><i></i></div>
     <button class="tb" data-c="settings">⚙</button>
@@ -84,6 +86,7 @@
       <p><b>Deck betű</b> (A/B) koppintás = váltás C/D deckre.</p>
       <p><b>Hullámforma</b> húzása = tekerés, dupla koppintás = nagyítás.</p>
       <p><b>DDJ-1000:</b> USB-OTG kábellel a telefonra/tabletre dugva működik.</p>
+      <p><b>🤖 MI:</b> Automix (magától kever), számajánló, 🎤 hangparancsok. <b>STEM</b> fül: vokál / dob / basszus / dallam külön ki-be.</p>
     </div></div>
   </div>
   <div id="toast"></div>
@@ -95,8 +98,10 @@ function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage
 <script src="js/sc.js"></script>
 <script src="js/analysis.js"></script>
 <script src="js/engine.js"></script>
+<script src="js/stems.js"></script>
 <script src="js/wave.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/midi.js"></script>
+<script src="js/ai.js"></script>
 <script src="js/android.js"></script>
 </body></html>

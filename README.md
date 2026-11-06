@@ -4,6 +4,15 @@
 19 Beat FX, 6 Color FX, Master Tempo, beatgrid szerkesztő, SoundCloud-keresés, saját zenék,
 felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
 
+## 🤖 MI-funkciók (minden a telefonon fut, nem kell fiók vagy internet)
+
+| Funkció | Mit csinál |
+|---|---|
+| **Automix** (🤖 MI gomb) | Magától választja a következő számot, betölti a másik deckre, ütemre szinkronizálja, és 8/16/32/64 ütem alatt átúsztat, basszuscserével (EQ), mint egy DJ. „Átúsztatás most” gombbal bármikor indítható. Ha te töltesz be valamit a másik deckre, azt használja. |
+| **Számajánló** | Hangnem (Camelot), BPM és energia alapján pontozza a listád számait, és megmondja, miért illik (✓ hangnem 8A→9A · BPM 124→126 · energia ↑). A már lejátszottakat hátrébb sorolja. Tipp: ☰ Zenék → ⚡ Lista elemzése a pontosabb ajánláshoz. |
+| **STEM / sávbontás** (deck → STEM fül) | VOKÁL, DOB, BASSZUS, DALLAM külön ki-be kapcsolható; ACAPELLA és INSTR. (karaoke) gomb. Számonként egyszer kiszámolja (néhány mp – fél perc), utána késleltetés nélkül szól. Ez telefonon futó jelfeldolgozás, nem felhős neurális háló: a dob és a basszus jól leválik, az ének közepes minőségben. |
+| **Hangvezérlés** (🎤 gomb) | Magyar parancsok: „B deck indul”, „A stop”, „sync B”, „automix be”, „keverj át 32 ütem”, „ének ki”, „dob vissza”, „acapella”, „loop 8”, „echo be”, „felvétel indul”, „hangosabb”, „mi illik ide?”, „következőt töltsd be”. Első használatkor mikrofon-engedélyt kér; a telefon (Google) hangfelismerőjét használja. |
+
 ## Újdonságok a 3.0-ban – teljes Android-kompatibilitás
 
 | Terület | 3.0 |

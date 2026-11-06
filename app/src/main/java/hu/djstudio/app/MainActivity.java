@@ -16,6 +16,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.Base64;
 import android.view.DisplayCutout;
 import android.view.View;
@@ -35,7 +38,10 @@ import android.widget.FrameLayout;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import org.json.JSONArray;
+
 import java.io.File;
+import java.util.ArrayList;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 
@@ -49,6 +55,8 @@ public class MainActivity extends Activity {
     static final String VERSION = "3.0";
     private static final int FILE_REQ = 42;
     private static final int PERM_REQ = 43;
+    private static final int MIC_REQ = 44;
+    private SpeechRecognizer speech;
 
     private FrameLayout root;
     private WebView web;
@@ -237,6 +245,18 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** 🎤 one Hungarian voice command → window.AI.voice('result', [alternatives]) */
+        @JavascriptInterface
+        public void voiceListen() { runOnUiThread(MainActivity.this::startVoice); }
+
+        @JavascriptInterface
+        public void voiceStop() {
+            runOnUiThread(() -> { if (speech != null) { try { speech.cancel(); } catch (Exception ignored) { } } });
+        }
+
+        @JavascriptInterface
+        public boolean voiceSupported() { return SpeechRecognizer.isRecognitionAvailable(MainActivity.this); }
+
         /** Android 6–9 only: ask for storage so mixes go to the public Downloads folder. */
         @JavascriptInterface
         public void prepareRecording() {
@@ -311,6 +331,76 @@ public class MainActivity extends Activity {
                 try { out.flush(); out.close(); } catch (Exception ignored) { }
                 out = null;
             }
+        }
+    }
+
+    /* ---------- voice commands (android.speech, works offline when the Hungarian pack is installed) ---------- */
+
+    private void startVoice() {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_REQ);
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { voiceEvent("error", "'unavailable'"); return; }
+        try {
+            if (speech == null) {
+                speech = SpeechRecognizer.createSpeechRecognizer(this);
+                speech.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle b) { voiceEvent("ready", "null"); }
+                    @Override public void onBeginningOfSpeech() { }
+                    @Override public void onRmsChanged(float v) { }
+                    @Override public void onBufferReceived(byte[] b) { }
+                    @Override public void onEndOfSpeech() { }
+                    @Override public void onPartialResults(Bundle b) { }
+                    @Override public void onEvent(int t, Bundle b) { }
+
+                    @Override
+                    public void onError(int error) {
+                        String code;
+                        switch (error) {
+                            case SpeechRecognizer.ERROR_NO_MATCH:
+                            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: code = "no-speech"; break;
+                            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: code = "permission"; break;
+                            case SpeechRecognizer.ERROR_NETWORK:
+                            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: code = "network"; break;
+                            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: code = "busy"; break;
+                            default: code = "e" + error;
+                        }
+                        voiceEvent("error", "'" + code + "'");
+                    }
+
+                    @Override
+                    public void onResults(Bundle b) {
+                        ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        JSONArray a = new JSONArray();
+                        if (r != null) for (String x : r) a.put(x);
+                        voiceEvent("result", a.toString());
+                    }
+                });
+            }
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hu-HU");
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hu-HU");
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+            i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            if (Build.VERSION.SDK_INT >= 23) i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+            speech.startListening(i);
+        } catch (Exception e) {
+            voiceEvent("error", "'unavailable'");
+        }
+    }
+
+    private void voiceEvent(String kind, String jsonData) {
+        js("window.AI && AI.voice('" + kind + "', " + jsonData + ")");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == MIC_REQ) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startVoice();
+            else voiceEvent("error", "'not-allowed'");
         }
     }
 
@@ -458,6 +548,7 @@ public class MainActivity extends Activity {
         }
         if (serviceOn) PlaybackService.stop(this);
         if (midi != null) midi.stop();
+        if (speech != null) { try { speech.destroy(); } catch (Exception ignored) { } }
         if (web != null) web.destroy();
         super.onDestroy();
     }
