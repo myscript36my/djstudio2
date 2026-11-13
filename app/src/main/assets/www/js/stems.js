@@ -235,10 +235,22 @@ var Stems = (function () {
       s.buffer = buf; s.connect(oc.destination); s.start(0);
       return oc.startRendering();
     }).then(function (rb) {
+      function chan(c) { return new Float32Array(rb.getChannelData(rb.numberOfChannels > 1 ? c : 0)); } // fresh copy (buffers are transferred)
+      // Rust core first (faster); the JavaScript worker below is the fallback
+      var viaCore = window.Core ? Core.init().then(function (ok) {
+        if (!ok) return null;
+        return Core.stems(chan(0), chan(1), SR).then(function (r) { if (onProgress) onProgress(1); return { masks: r.masks, frames: r.frames, fps: FPS, off: N / 2 / HOP }; }, function () { return null; });
+      }) : Promise.resolve(null);
+      return viaCore.then(function (r) { return r || jsWorker(chan(0), chan(1)); });
+    }).then(function (r) {
+      cache[id] = r; cacheKeys.push(id); if (cacheKeys.length > 6) delete cache[cacheKeys.shift()];
+      if (D.meta && D.meta.id === id) apply(D, r);
+      return r;
+    });
+    function jsWorker(L, R) {
       return new Promise(function (res, rej) {
         var w;
         try { w = new Worker(srcURL(workerSource)); } catch (e) { w = new Worker(blobURL(workerSource)); }
-        var L = new Float32Array(rb.getChannelData(0)), R = new Float32Array(rb.numberOfChannels > 1 ? rb.getChannelData(1) : rb.getChannelData(0));
         w.onmessage = function (e) {
           if (e.data.progress != null) { if (onProgress) onProgress(e.data.progress); return; }
           if (e.data.done) { w.terminate(); res({ masks: e.data.masks, frames: e.data.frames, fps: e.data.fps, off: e.data.off }); }
@@ -246,11 +258,7 @@ var Stems = (function () {
         w.onerror = function (e) { w.terminate(); rej(new Error('Sávbontási hiba: ' + (e.message || e))); };
         w.postMessage({ L: L, R: R, sr: SR }, [L.buffer, R.buffer]);
       });
-    }).then(function (r) {
-      cache[id] = r; cacheKeys.push(id); if (cacheKeys.length > 6) delete cache[cacheKeys.shift()];
-      if (D.meta && D.meta.id === id) apply(D, r);
-      return r;
-    });
+    }
     if (D.stem) { D.stem.busy = p; p.then(function () { D.stem.busy = false; }, function () { if (D.stem) D.stem.busy = false; }); }
     return p;
   }

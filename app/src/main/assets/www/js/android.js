@@ -34,4 +34,5 @@
   if (di) di.textContent = (has('device') ? B.device() : navigator.userAgent.replace(/^.*?\(|\).*$/g, '')) +
     ' · WebView ' + ((navigator.userAgent.match(/Chrome\/([\d.]+)/) || [])[1] || '?') +
     (has('version') ? ' · App ' + B.version() : '');
+  if (di && window.Core) Core.init().then(function (ok) { di.textContent += ok ? ' · Mag: Rust/WASM ' + (Core.version() / 100).toFixed(2) : ' · Mag: JavaScript (tartalék)'; });
 })();

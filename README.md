@@ -4,6 +4,17 @@
 19 Beat FX, 6 Color FX, Master Tempo, beatgrid szerkesztő, SoundCloud-keresés, saját zenék,
 felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
 
+## 🦀 Rust mag (`rust/djcore`)
+
+A számítási mag Rustban van megírva, és WebAssembly-ként fut az appon belül, háttérszálon (Web Worker):
+
+- **Zeneelemzés:** hullámforma, BPM + biztosság + tempógörbe, kickre igazított és ütem-elejére állított beatgrid, hangnem/Camelot, energia, szerkezet, MIX IN/OUT, LUFS/LRA
+- **Sávbontás (STEM) elemzése**
+- Elemzés közben a felület nem akad meg; a mérések szerint kb. 1,6× gyorsabb a korábbi JavaScript-kódnál, a LUFS-mérés pedig pontosabb (független referenciával egyeztetve)
+- Ha a WebAssembly nem érhető el a készüléken, az app automatikusan a JavaScript-változatra vált (Beállítások → Eszköz sorban látszik: „Mag: Rust/WASM” vagy „Mag: JavaScript”)
+- Fordítás: `sh rust/build.sh` (teszt + `wasm32-unknown-unknown` build → `app/src/main/assets/www/core/djcore.wasm`); a GitHub Actions ezt minden buildnél lefuttatja
+- A kezelőfelület, a valós idejű hangmotor (Web Audio) és az Android-héj (Java) nem Rust
+
 ## ☁️ Saját SoundCloud (☰ Zenék → 👤 Profil)
 
 - **🔐 Bejelentkezés a SoundCloudba** (a hivatalos bejelentkező oldal nyílik meg az appban): utána a **privát kedvelések, privát számok, privát listák és a hírfolyam** is elérhetők. E-mail + jelszóval lépj be – a Google-gombos belépést a Google beágyazott oldalon nem engedi (Google-fiókhoz a SoundCloud beállításaiban jelszót is megadhatsz).

@@ -96,6 +96,7 @@
 function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
 </script>
 <script src="js/compat.js"></script>
+<script src="js/core.js"></script>
 <script src="js/sc.js"></script>
 <script src="js/analysis.js"></script>
 <script src="js/engine.js"></script>
