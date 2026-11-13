@@ -51,8 +51,10 @@ var GridEd = (function () {
     for (var k = fromBeat; k < toBeat; k++) {
       var t = a.grid0 + k * B, s0 = Math.floor((t - 0.3 * B) * rate), s1 = Math.ceil((t + 0.3 * B) * rate), best = -1, bi = -1;
       if (s0 < 1 || s1 >= L.length - 1) continue;
-      // rising edge (onset) of the low band, not the peak: that is where the kick starts
-      for (var j = s0; j < s1; j++) { var dv = L[j + 1] - L[j - 1]; if (dv > best) { best = dv; bi = j; } }
+      // onset = steepest rise of the full-band envelope (the kick's click lives in the mids/highs;
+      // the low band alone rises 20-30 ms late on real kicks and would pull the grid late)
+      var Mi = wf.mid, Hi = wf.high;
+      for (var j = s0; j < s1; j++) { var dv = (L[j + 1] - L[j - 1]) + 0.8 * (Mi[j + 1] - Mi[j - 1]) + 0.8 * (Hi[j + 1] - Hi[j - 1]); if (dv > best) { best = dv; bi = j; } }
       var mx = 0; for (j = s0; j < s1; j++) mx = Math.max(mx, L[j]);
       if (bi >= 0 && mx >= thr && best > 6) out.push({ k: k, off: bi / rate - t });
     }
@@ -141,7 +143,7 @@ var GridEd = (function () {
     var x0 = e.clientX, g0 = x.an.grid0, p0 = x.pos(), secPerPx = zoomBars * bar() / wv.clientWidth, pushed = false;
     function mv(ev) {
       if (ev.pointerId !== e.pointerId) return; var dx = ev.clientX - x0;
-      if (dragMode === 'grid') { if (locked()) return; if (!pushed && Math.abs(dx) > 2) { push(); pushed = true; } x.an.grid0 = norm(g0 + dx * secPerPx); info(); }
+      if (dragMode === 'grid') { if (locked()) return; if (!pushed && Math.abs(dx) > 2) { push(); pushed = true; if (!x.an.orig) x.an.orig = { bpm: x.an.bpm, grid0: g0 }; } x.an.grid0 = norm(g0 + dx * secPerPx); info(); }
       else x.seek(Math.max(0, p0 - dx * secPerPx));
     }
     function up(ev) { if (ev.pointerId !== e.pointerId) return; wv.removeEventListener('pointermove', mv); wv.removeEventListener('pointerup', up); wv.removeEventListener('pointercancel', up); }
@@ -192,7 +194,7 @@ var GridEd = (function () {
     for (var k = from; k < to; k++) {
       var t = a.grid0 + k * B - pre; if (t < 0) continue;
       g.beginPath();
-      for (var px = 0; px < W; px++) { var i = Math.floor((t + px / W * len) * rate); if (i >= wf.low.length) break; var y = H - wf.low[i] / 255 * H * 0.9; if (px) g.lineTo(px, y); else g.moveTo(px, y); }
+      for (var px = 0; px < W; px++) { var i = Math.floor((t + px / W * len) * rate); if (i >= wf.low.length) break; var y = H - Math.min(255, (wf.low[i] + wf.mid[i] + wf.high[i]) * 0.5) / 255 * H * 0.9; if (px) g.lineTo(px, y); else g.moveTo(px, y); }
       g.stroke();
     }
     var zx = pre / len * W; g.fillStyle = '#fff'; g.fillRect(zx - dpr, 0, 2 * dpr, H);

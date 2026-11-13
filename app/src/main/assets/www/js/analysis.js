@@ -326,6 +326,31 @@ var Analysis = (function () {
     var t = ch[0] + ch[1] + ch[2] + 1e-12; return { low: ch[0] / t, mid: ch[1] / t, high: ch[2] / t };
   }
 
+  /* ---- grid refinement: put the grid exactly on the kick transients ----
+   * The comb filter finds the tempo and a rough phase; here every beat's onset (steepest rise of the
+   * full-band envelope) is measured and the grid is shifted by the median offset. All tracks then share
+   * the same convention, so SYNC lines up kick on kick. */
+  function refineGrid(wf, bpm, grid0) {
+    var L = wf.low, M = wf.mid, H = wf.high, rate = wf.rate, B = 60 / bpm, n = L.length, thr = 0, offs = [];
+    for (var i = 0; i < n; i += 7) if (L[i] > thr) thr = L[i]; thr *= 0.45;
+    var nb = Math.floor((n / rate - grid0) / B);
+    for (var k = 0; k < nb; k++) {
+      var t = grid0 + k * B, s0 = Math.floor((t - 0.3 * B) * rate), s1 = Math.ceil((t + 0.3 * B) * rate), best = -1, bi = -1, mx = 0;
+      if (s0 < 1 || s1 >= n - 1) continue;
+      for (var j = s0; j < s1; j++) {
+        var dv = (L[j + 1] - L[j - 1]) + 0.8 * (M[j + 1] - M[j - 1]) + 0.8 * (H[j + 1] - H[j - 1]);
+        if (dv > best) { best = dv; bi = j; } if (L[j] > mx) mx = L[j];
+      }
+      if (bi >= 0 && mx >= thr && best > 6) offs.push(bi / rate - t);
+    }
+    if (offs.length < 16) return grid0;
+    offs.sort(function (a, b) { return a - b; });
+    var med = offs[offs.length >> 1], q1 = offs[Math.floor(offs.length * 0.25)], q3 = offs[Math.floor(offs.length * 0.75)];
+    if (q3 - q1 > 0.03 || Math.abs(med) > 0.3 * B) return grid0; // kicks disagree: keep the comb result
+    var g = grid0 + med; while (g - B > -0.001) g -= B; if (g < 0) g += B;
+    return g;
+  }
+
   function analyze(buf, onStage) {
     if (onStage) onStage('Hullámforma…');
     var R;
@@ -334,6 +359,7 @@ var Analysis = (function () {
       .then(function (wf) { var t = tempo(onsets(R)); if (onStage) onStage('Hangnem…'); return tick().then(function () { return { wf: wf, t: t }; }); })
       .then(function (x) { var k = key(R); if (onStage) onStage('Szerkezet…'); return tick().then(function () { return { wf: x.wf, t: x.t, k: k }; }); })
       .then(function (x) {
+        try { x.t.grid0 = refineGrid(x.wf, x.t.bpm, x.t.grid0); } catch (e) {}
         var st = null; try { st = structure(R, x.t.bpm, x.t.grid0, x.wf.loud); } catch (e) { st = null; }
         var bal = null; try { bal = balance(R); } catch (e) { bal = null; }
         R = null;

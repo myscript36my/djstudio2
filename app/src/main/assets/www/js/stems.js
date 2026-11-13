@@ -260,13 +260,15 @@ var Stems = (function () {
     var i = typeof which === 'number' ? which : NAMES.indexOf(which); if (i < 0) return Promise.resolve();
     return init().then(function () {
       D.stem.g[i] = Math.max(0, Math.min(1, v)); post(D, { g: D.stem.g.slice() });
-      if (!D.stem.masks || D.stem.id !== (D.meta && D.meta.id)) return analyze(D, onProgress);
+      var allOn = D.stem.g.every(function (x) { return x === 1; });
+      if (D.buf && !allOn && (!D.stem.masks || D.stem.id !== (D.meta && D.meta.id))) return analyze(D, onProgress);
     });
   }
   function setAll(D, arr, onProgress) {
     return init().then(function () {
       D.stem.g = arr.slice(); post(D, { g: D.stem.g.slice() });
-      if (!D.stem.masks || D.stem.id !== (D.meta && D.meta.id)) return analyze(D, onProgress);
+      var allOn = D.stem.g.every(function (x) { return x === 1; });
+      if (D.buf && !allOn && (!D.stem.masks || D.stem.id !== (D.meta && D.meta.id))) return analyze(D, onProgress);
     });
   }
   function get(D, i) { return D.stem ? D.stem.g[i] : 1; }

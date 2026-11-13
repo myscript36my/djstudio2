@@ -464,8 +464,16 @@ var UI = (function () {
   function doSearch() { var q = $('#q').value.trim(); if (!q) return; $('#q').blur(); setTab(''); startList(SC.lister('/search/tracks?q=' + encodeURIComponent(q) + '&limit=50'), 'Keresés: „' + q + '”…'); }
   $('#qGo').onclick = doSearch;
   $('#q').addEventListener('keydown', function (e) { if (e.keyCode === 13) doSearch(); });
-  var DEFAULT_PROFILE = 'https://on.soundcloud.com/IksJix2hoZMxvHOaxx';
-  function getUser() { var u = store('user'); if (u) return Promise.resolve(u); return SC.resolveProfile(DEFAULT_PROFILE).then(function (us) { var x = userRec(us); store('user', x); return x; }); }
+  // built-in default account: V1kt0r (soundcloud.com/myscript) – works at once, no lookup needed
+  var DEFAULT_PROFILE = 'https://on.soundcloud.com/3obp2Cq6bhxWNvAFwZ';
+  var DEFAULT_USER = { id: 307267, name: 'V1kt0r', permalink: 'myscript' };
+  function getUser() {
+    var u = store('user'); if (u) return Promise.resolve(u);
+    u = { id: DEFAULT_USER.id, name: DEFAULT_USER.name, permalink: DEFAULT_USER.permalink }; store('user', u);
+    // fetch the avatar / fresh name in the background; the list does not wait for it
+    SC.api('/users/' + u.id).then(function (us) { var c = store('user'); if (c && c.id === us.id && !c.me) store('user', userRec(us)); }).catch(function () {});
+    return Promise.resolve(u);
+  }
   function userRec(us, me) { return { id: us.id, name: us.username, permalink: us.permalink, avatar: us.avatar_url, followers: us.followers_count, me: !!me }; }
   function netErr(e) { var m = e && e.message ? e.message : String(e); return /Failed to fetch|NetworkError|TypeError/.test(m) ? 'Nincs kapcsolat a SoundClouddal – ellenőrizd az internetet' : m === 'HTTP 404' ? 'Nem található' : m; }
   function showLikes() { setTab('likes'); renderLib(null, 'Kedvelt számok betöltése…'); getUser().then(function (u) { startList(SC.lister('/users/' + u.id + '/track_likes?limit=50', SC.likeTrack), u.name + ' kedvelt számai…' + (u.me ? '' : ' (a saját fiókodhoz: 👤 Profil → Bejelentkezés)')); }).catch(function () { showProfile('Az alapértelmezett profilt nem sikerült megnyitni. Jelentkezz be, vagy add meg a felhasználóneved.'); }); }
@@ -480,6 +488,7 @@ var UI = (function () {
       (logged ? '<button class="sb" id="pOut">Kijelentkezés</button>' : canLogin ? '<button class="sb pri" id="pIn2">🔐 Bejelentkezés a SoundCloudba</button>' : '') + '</div>' +
       (msg ? '<div class="msg">' + esc(msg) + '</div>' : '') +
       (u ? '<div class="profBtns"><button class="sb" data-p="likes">♥ Kedveltek</button><button class="sb" data-p="tracks">🎵 Saját számok</button><button class="sb" data-p="lists">📃 Lejátszási listák</button><button class="sb" data-p="plikes">⭐ Kedvelt listák</button><button class="sb" data-p="reposts">🔁 Repostok</button>' + (logged ? '<button class="sb" data-p="feed">📰 Hírfolyam</button>' : '') + '</div>' : '') +
+      (u && u.id !== DEFAULT_USER.id ? '<div class="profBtns"><button class="sb" id="pDef">↩ Vissza a saját profilomra (' + DEFAULT_USER.name + ')</button></div>' : '') +
       '<div class="profSet"><input class="txt" id="pIn" placeholder="profil keresése: név, felhasználónév vagy soundcloud.com/... link"><button class="sb pri" id="pSave">🔍 Keresés</button></div><div id="pRes"></div>' +
       (canLogin && !logged ? '<p class="hintl" style="padding:0 4px">Bejelentkezéssel a privát kedvelések, privát számok és listák is elérhetők. A Google-gombos belépés beágyazott oldalon nem működik – használd az e-mail + jelszó belépést (Google-fiókhoz a SoundCloud beállításaiban jelszót is megadhatsz).</p>' : '') +
       '</div>';
@@ -501,6 +510,7 @@ var UI = (function () {
       });
     };
     $('#pSave').onclick = save; $('#pIn').addEventListener('keydown', function (e) { if (e.keyCode === 13) save(); });
+    if ($('#pDef')) $('#pDef').onclick = function () { store('user', null); getUser().then(function () { showProfile(); }); };
     if ($('#pIn2')) $('#pIn2').onclick = function () { SC.login(); toast('Jelentkezz be – utána az ablak magától bezárul', 3500); };
     if ($('#pOut')) $('#pOut').onclick = function () { SC.logout(); toast('Kijelentkezve'); showProfile(); };
     $$('#libList [data-p]').forEach(function (b) { b.onclick = function () { profileList(b.getAttribute('data-p')); }; });
@@ -557,10 +567,10 @@ var UI = (function () {
 
   /* ---------- per-track memory ---------- */
   var mem = store('mem') || {}, memSig = ['', '', '', ''];
-  function restoreMem(D) { var m = D.meta && mem[D.meta.id]; memSig[D.i] = ''; if (!m) return; if (m.hot) D.hot = m.hot.slice(0, 8); if (m.cue != null) { D.cue = m.cue; D.startPos = m.cue; } if (m.bpm && D.an) { D.an.orig = D.an.orig || { bpm: D.an.bpm, grid0: D.an.grid0 }; D.an.bpm = m.bpm; D.an.grid0 = m.grid0; } }
+  function restoreMem(D) { var m = D.meta && mem[D.meta.id]; memSig[D.i] = ''; if (!m) return; if (m.hot && !m.auto) D.hot = m.hot.slice(0, 8); if (m.cue != null) { D.cue = m.cue; D.startPos = m.cue; } if (m.bpm && D.an && m.ed) { /* only hand-edited grids override the analysis */ D.an.orig = D.an.orig || { bpm: D.an.bpm, grid0: D.an.grid0 }; D.an.bpm = m.bpm; D.an.grid0 = m.grid0; } }
   setInterval(function () {
     var ch = false;
-    DK.forEach(function (D, d) { if (!D.meta || !D.an) return; var sig = JSON.stringify([D.hot, D.cue, D.an.bpm, D.an.grid0]); if (sig !== memSig[d]) { if (memSig[d] !== '' || D.hot.some(function (x) { return x != null; })) { mem[D.meta.id] = { hot: D.hot, cue: D.cue, bpm: D.an.bpm, grid0: D.an.grid0, ts: Date.now() }; ch = true; } memSig[d] = sig; } });
+    DK.forEach(function (D, d) { if (!D.meta || !D.an) return; var sig = JSON.stringify([D.hot, D.cue, D.an.bpm, D.an.grid0]); if (sig !== memSig[d]) { if (memSig[d] !== '' || D.hot.some(function (x) { return x != null; })) { mem[D.meta.id] = { hot: D.hot, cue: D.cue, bpm: D.an.bpm, grid0: D.an.grid0, ed: !!D.an.orig, auto: JSON.stringify(D.hot) === D._autoHot, ts: Date.now() }; ch = true; } memSig[d] = sig; } });
     if (ch) { var ks = Object.keys(mem); if (ks.length > 300) { ks.sort(function (a, b) { return mem[a].ts - mem[b].ts; }); ks.slice(0, ks.length - 300).forEach(function (k) { delete mem[k]; }); } store('mem', mem); }
   }, 2000);
 
@@ -587,7 +597,7 @@ var UI = (function () {
         var buf = x[0], an = x[1]; if (D.playing) throw new Error('A deck közben elindult');
         m.dur = buf.duration; D.load(buf, m, an); D.keyLock = S.mt === '1'; D.applyShift(); restoreMem(D);
         // MI hot cues from the song structure (only when the track has no saved cues): 1 intro · 2 first drop · 3 break · 4 outro
-        if (an.segs && !D.hot.some(function (x) { return x != null; })) { D.hot[0] = an.mixIn != null ? an.mixIn : null; D.hot[1] = an.drop; D.hot[2] = an.brk; D.hot[3] = an.outro; }
+        if (an.segs && !D.hot.some(function (x) { return x != null; })) { D.hot[0] = an.mixIn != null ? an.mixIn : null; D.hot[1] = an.drop; D.hot[2] = an.brk; D.hot[3] = an.outro; D._autoHot = JSON.stringify(D.hot); } else D._autoHot = null;
         if (S.ag === '1' && an.loud != null) D.setVal('trim', clamp(-10 - an.loud, -12, 12) / 12);
         prerenderOverview(d); Wave.prewarm(an, S.theme, Wave.ZOOMS[S.zoomI], D.pos()); invalidate();
         analyzed[m.id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud, energy: an.energy, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: m.dur * 1000 } };

@@ -7,7 +7,8 @@ felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
 ## ☁️ Saját SoundCloud (☰ Zenék → 👤 Profil)
 
 - **🔐 Bejelentkezés a SoundCloudba** (a hivatalos bejelentkező oldal nyílik meg az appban): utána a **privát kedvelések, privát számok, privát listák és a hírfolyam** is elérhetők. E-mail + jelszóval lépj be – a Google-gombos belépést a Google beágyazott oldalon nem engedi (Google-fiókhoz a SoundCloud beállításaiban jelszót is megadhatsz).
-- Bejelentkezés nélkül bármely nyilvános profil megnyitható (felhasználónév vagy link).
+- **Alapértelmezett profil beépítve: V1kt0r (soundcloud.com/myscript)** – a ♥ Kedveltek és a 👤 Profil azonnal ezt tölti be, keresés nélkül.
+- Más nyilvános profil is megnyitható (név, felhasználónév vagy link); a „↩ Vissza a saját profilomra” gomb visszaállít.
 - Profilonként: ♥ Kedveltek · 🎵 Saját számok · 📃 Lejátszási listák · ⭐ Kedvelt listák · 🔁 Repostok · 📰 Hírfolyam
 
 ## 📐 PRO beatgrid-szerkesztő (deck → GRID)
