@@ -8,20 +8,28 @@ var SC = (function () {
   function getText(u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }); }
   function getJSON(u) { return fetch(u, { headers: authHdr(u) }).then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.json(); }); }
 
+  // the id appears as client_id:"…" / client_id=… in the desktop site's scripts and as "clientId":"…" inside
+  // the HTML of the mobile site (which is what phones get)
+  function idIn(txt) {
+    var m = txt.match(/["']?client_?[iI]d["']?\s*[:=]\s*\\?["']([a-zA-Z0-9]{32})\\?["']/) || txt.match(/client_id=([a-zA-Z0-9]{32})/);
+    return m ? m[1] : null;
+  }
+  // last resort when the site cannot be read at all: the public web-player ids (re-discovered on 401/403)
+  var FALLBACK_IDS = ['KKzJxmw11tYpCs6T24P4uUYhqmjalG6M', '39AVoiZVrdvJEMFLH8T0c5WGshQaAPRJ'], fbI = 0;
   function findId(pages) {
     var i = 0;
     function nextPage() {
       if (i >= pages.length) return Promise.reject(new Error('Nem sikerült SoundCloud kliens azonosítót szerezni'));
       var base = pages[i++];
       return getText(base[0]).then(function (html) {
+        var inHtml = idIn(html); if (inHtml) return inHtml;
         var re = /<script[^>]+src="([^"]+\.js)"/g, m, srcs = [];
         while ((m = re.exec(html))) srcs.push(m[1].indexOf('http') === 0 ? m[1] : base[1] + m[1]);
         srcs.reverse(); var j = 0;
         function nextJs() {
           if (j >= srcs.length) return nextPage();
           return getText(srcs[j++]).then(function (js) {
-            var mm = js.match(/client_id\s*[:=]\s*["']([a-zA-Z0-9]{32})["']/) || js.match(/client_id=([a-zA-Z0-9]{32})/);
-            return mm ? mm[1] : nextJs();
+            return idIn(js) || nextJs();
           }, nextJs);
         }
         return nextJs();
@@ -35,7 +43,10 @@ var SC = (function () {
       ['https://soundcloud.com/', 'https://soundcloud.com'],
       ['https://w.soundcloud.com/player/?url=https%3A//soundcloud.com/', 'https://w.soundcloud.com'],
       ['https://m.soundcloud.com/', 'https://m.soundcloud.com']
-    ]).then(function (id) { CID = id; store('cid', id); return id; });
+    ]).catch(function (e) {
+      if (fbI < FALLBACK_IDS.length) return FALLBACK_IDS[fbI++];
+      fbI = 0; throw e;
+    }).then(function (id) { CID = id; store('cid', id); return id; });
   }
   function withCid(u) { return u + (u.indexOf('?') < 0 ? '?' : '&') + 'client_id=' + CID; }
   function api(path, retried) {

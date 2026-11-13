@@ -33,6 +33,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -46,7 +47,14 @@ import android.window.OnBackInvokedDispatcher;
 
 import org.json.JSONArray;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.ArrayList;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -120,6 +128,7 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         WebSettings s = web.getSettings();
+        userAgent = s.getUserAgentString();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
@@ -189,6 +198,11 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                return scProxy(req);
+            }
+
+            @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 // the WebView renderer crashed or was killed for memory: rebuild instead of crashing the app
                 if (view == web) {
@@ -204,6 +218,85 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
         if (state == null || web.restoreState(state) == null) {
             web.loadUrl("file:///android_asset/www/index.html");
+        }
+    }
+
+    /* ---------- SoundCloud requests go out natively ----------
+     * The bundled page lives on file://, and some WebView versions block its cross-origin fetches
+     * (CORS) even with universal file access. Requests of the page to SoundCloud hosts are therefore
+     * performed here and handed back with permissive CORS headers, so search, likes and track
+     * downloads work on every device. */
+    private volatile String userAgent = "";
+
+    private static boolean isScHost(String h) {
+        if (h == null) return false;
+        return h.equals("soundcloud.com") || h.endsWith(".soundcloud.com") || h.endsWith(".sndcdn.com") || h.endsWith(".soundcloud.cloud");
+    }
+
+    private WebResourceResponse scProxy(WebResourceRequest req) {
+        try {
+            Uri u = req.getUrl();
+            if (u == null || !"https".equals(u.getScheme()) || !isScHost(u.getHost())) return null;
+            String method = req.getMethod(), path = u.getPath() == null ? "" : u.getPath().toLowerCase();
+            if (path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".png") || path.endsWith(".webp")) return null; // artwork loads normally
+            Map<String, String> cors = new HashMap<>();
+            cors.put("Access-Control-Allow-Origin", "*");
+            cors.put("Access-Control-Allow-Headers", "*, Authorization, Range, Content-Type");
+            cors.put("Access-Control-Allow-Methods", "GET, OPTIONS");
+            cors.put("Access-Control-Expose-Headers", "*");
+            if ("OPTIONS".equalsIgnoreCase(method)) {
+                return new WebResourceResponse("text/plain", "utf-8", 204, "No Content", cors, new ByteArrayInputStream(new byte[0]));
+            }
+            if (!"GET".equalsIgnoreCase(method)) return null;
+            HttpURLConnection c = (HttpURLConnection) new URL(u.toString()).openConnection();
+            c.setInstanceFollowRedirects(true);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            Map<String, String> rh = req.getRequestHeaders();
+            if (rh != null) for (Map.Entry<String, String> e : rh.entrySet()) {
+                String k = e.getKey();
+                if (k == null || k.equalsIgnoreCase("Origin") || k.equalsIgnoreCase("Referer") || k.equalsIgnoreCase("Accept-Encoding")) continue;
+                c.setRequestProperty(k, e.getValue());
+            }
+            if (userAgent.length() > 0) c.setRequestProperty("User-Agent", userAgent);
+            int code = c.getResponseCode();
+            // a redirect that left https / the followed chain: follow a few more by hand
+            for (int hop = 0; hop < 4 && code >= 300 && code < 400; hop++) {
+                String loc = c.getHeaderField("Location");
+                if (loc == null) break;
+                URL next = new URL(c.getURL(), loc);
+                c.disconnect();
+                c = (HttpURLConnection) next.openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                if (userAgent.length() > 0) c.setRequestProperty("User-Agent", userAgent);
+                code = c.getResponseCode();
+            }
+            if (code < 100 || code > 599 || (code >= 300 && code < 400)) return null;
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (in == null) in = new ByteArrayInputStream(new byte[0]);
+            String ct = c.getContentType(), mime = "application/octet-stream", enc = null;
+            if (ct != null) {
+                String[] parts = ct.split(";");
+                mime = parts[0].trim();
+                for (int i = 1; i < parts.length; i++) {
+                    String q = parts[i].trim();
+                    if (q.toLowerCase().startsWith("charset=")) enc = q.substring(8).trim();
+                }
+            }
+            Map<String, String> headers = new HashMap<>(cors);
+            for (Map.Entry<String, List<String>> e : c.getHeaderFields().entrySet()) {
+                String k = e.getKey();
+                if (k == null || e.getValue() == null || e.getValue().isEmpty()) continue;
+                String kl = k.toLowerCase();
+                if (kl.startsWith("access-control-") || kl.equals("content-encoding") || kl.equals("transfer-encoding") || kl.equals("content-length") || kl.equals("set-cookie")) continue;
+                headers.put(k, e.getValue().get(0));
+            }
+            String reason = c.getResponseMessage();
+            if (reason == null || reason.trim().isEmpty()) reason = code < 400 ? "OK" : "Error";
+            return new WebResourceResponse(mime, enc, code, reason, headers, in);
+        } catch (Exception e) {
+            return null; // let the WebView try it the normal way
         }
     }
 
