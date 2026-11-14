@@ -5,6 +5,7 @@ use crate::dsp::{percentile, Biquad, Fft};
 
 const WF_RATE: f64 = 300.0; // waveform / envelope frames per second
 const OFPS: f64 = 100.0; // onset frames per second (3 waveform frames)
+const KFPS: f64 = 200.0; // kick-band envelope frames per second
 
 pub struct Seg {
     pub s: f64,
@@ -56,6 +57,7 @@ struct Bands {
     cnt: Vec<u32>,      // samples per frame
     dec: Vec<f32>,      // mono, low-passed, decimated by 2 (for key detection)
     tot: [f64; 3],      // total energy per band
+    kick: Vec<f32>,     // peak |x| of the kick band (45–150 Hz) per 5 ms, for the tempo octave
 }
 
 fn split_bands(l: &[f32], r: &[f32], sr: f64) -> Bands {
@@ -67,12 +69,15 @@ fn split_bands(l: &[f32], r: &[f32], sr: f64) -> Bands {
         cnt: vec![0; nf],
         dec: Vec::with_capacity(n / 2 + 1),
         tot: [0.0; 3],
+        kick: vec![0.0; ((n as f64) * KFPS / sr) as usize + 1],
     };
     let q = 1.122; // slightly resonant, like the Web Audio default the thresholds were tuned with
     let (mut lp1, mut lp2) = (Biquad::lowpass(sr, 180.0, q), Biquad::lowpass(sr, 180.0, q));
     let (mut bh, mut bl) = (Biquad::highpass(sr, 250.0, q), Biquad::lowpass(sr, 2500.0, q));
     let (mut hp1, mut hp2) = (Biquad::highpass(sr, 2800.0, q), Biquad::highpass(sr, 2800.0, q));
     let qb = std::f64::consts::FRAC_1_SQRT_2;
+    let (mut kh, mut kl) = (Biquad::highpass(sr, 45.0, qb), Biquad::lowpass(sr, 150.0, qb));
+    let kk = KFPS / sr;
     let (mut aa1, mut aa2) = (Biquad::lowpass(sr, sr * 0.2, qb), Biquad::lowpass(sr, sr * 0.2, qb));
     let k = WF_RATE / sr;
     for i in 0..n {
@@ -81,6 +86,11 @@ fn split_bands(l: &[f32], r: &[f32], sr: f64) -> Bands {
         let mi = bl.run(bh.run(m));
         let hi = hp2.run(hp1.run(m));
         let d = aa2.run(aa1.run(m));
+        let kv = kl.run(kh.run(m)).abs() as f32;
+        let ki = (i as f64 * kk) as usize;
+        if ki < b.kick.len() && kv > b.kick[ki] {
+            b.kick[ki] = kv;
+        }
         if i & 1 == 0 {
             b.dec.push(d as f32);
         }
@@ -142,7 +152,7 @@ fn waveform(b: &Bands, a: &mut Analysis) {
 
 /* ---------------- tempo ---------------- */
 
-fn onsets(b: &Bands) -> Vec<f32> {
+fn onsets(b: &Bands) -> (Vec<f32>, Vec<f32>) {
     let nf = b.cnt.len();
     let n = nf / 3;
     let band = |k: usize| -> Vec<f32> {
@@ -158,6 +168,11 @@ fn onsets(b: &Bands) -> Vec<f32> {
             .collect()
     };
     let (lo, mi, hi) = (band(0), band(1), band(2));
+    // low-band onsets alone (kick drum) for the octave decision
+    let mut klo = vec![0.0f32; n];
+    for i in 1..n {
+        klo[i] = (lo[i] - lo[i - 1]).max(0.0);
+    }
     let mut f = vec![0.0f32; n];
     for i in 1..n {
         f[i] = (lo[i] - lo[i - 1]).max(0.0) + (mi[i] - mi[i - 1]).max(0.0) * 0.6 + (hi[i] - hi[i - 1]).max(0.0) * 0.4;
@@ -176,7 +191,54 @@ fn onsets(b: &Bands) -> Vec<f32> {
             out[c] = (f[c] - acc / (2 * w) as f32 * 1.1).max(0.0);
         }
     }
-    out
+    (out, klo)
+}
+
+/// Octave check from the kick drum itself: intervals between kick hits (45–150 Hz band, 5 ms peaks).
+/// Returns the share of intervals that are ~half the candidate beat period and the share that are ~one
+/// period. Fast four-on-the-floor music (schranz, hard techno at 150–170 BPM) has a kick on every beat;
+/// a comb filter can still lock onto HALF the tempo when every other beat is accented, the kick spacing
+/// does not lie.
+fn kick_ioi_shares(kick: &[f32], bpm: f64) -> (f64, f64) {
+    let n = kick.len();
+    if n < 400 {
+        return (0.0, 0.0);
+    }
+    let (a, b) = (n * 15 / 100, n * 85 / 100);
+    let on: Vec<f32> = (a.max(1)..b).map(|i| (kick[i] - kick[i - 1]).max(0.0)).collect();
+    let mut srt = on.clone();
+    srt.sort_by(|x, y| x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal));
+    let thr = srt[((srt.len() as f64) * 0.99) as usize % srt.len()] * 0.3;
+    let md = (KFPS * 60.0 / 220.0) as usize;
+    let mut pk: Vec<usize> = Vec::new();
+    for i in 1..on.len() - 1 {
+        if on[i] >= thr && on[i] >= on[i - 1] && on[i] > on[i + 1] {
+            match pk.last() {
+                Some(&l) if i - l < md => {
+                    if on[i] > on[l] {
+                        *pk.last_mut().unwrap() = i;
+                    }
+                }
+                _ => pk.push(i),
+            }
+        }
+    }
+    if pk.len() < 16 {
+        return (0.0, 0.0);
+    }
+    let p = 60.0 / bpm;
+    let (mut half, mut full) = (0usize, 0usize);
+    for w in pk.windows(2) {
+        let d = (w[1] - w[0]) as f64 / KFPS;
+        if (d - p / 2.0).abs() < p * 0.06 {
+            half += 1;
+        }
+        if (d - p).abs() < p * 0.06 {
+            full += 1;
+        }
+    }
+    let t = (pk.len() - 1) as f64;
+    (half as f64 / t, full as f64 / t)
 }
 
 fn comb_score(f: &[f32], period: f64, phase: f64) -> f64 {
@@ -210,7 +272,7 @@ fn best_phase(f: &[f32], period: f64) -> (f64, f64) {
     (best, bs)
 }
 
-fn tempo(f: &[f32], a: &mut Analysis) {
+fn tempo(f: &[f32], kick: &[f32], a: &mut Analysis) {
     let fps = OFPS;
     let n = f.len();
     let (mut s0, mut s1) = ((n as f64 * 0.15) as usize, (n as f64 * 0.85) as usize);
@@ -249,10 +311,15 @@ fn tempo(f: &[f32], a: &mut Analysis) {
     let mean = cands.iter().map(|c| c.1).sum::<f64>() / cands.len().max(1) as f64;
     a.bpm_conf = ((bs / (mean + 1e-9) - 1.15) / 1.4).clamp(0.0, 1.0);
     // half-tempo check: prefer the double tempo if it explains the onsets nearly as well
-    if rb * 2.0 <= 182.0 {
+    if rb * 2.0 <= 200.0 {
         let sx = best_phase(seg, 60.0 * fps / rb).1;
         let s2 = best_phase(seg, 60.0 * fps / (rb * 2.0)).1;
-        if s2 >= sx * 0.88 {
+        // …or if the kick sits on the half beats too (a comb at half tempo can win when every other beat is accented)
+        let (sh, sf) = kick_ioi_shares(kick, rb);
+        if std::env::var("DJ_DEBUG").is_ok() {
+            eprintln!("octave: rb {:.2} comb {:.4} vs {:.4}, kick spacing P/2 {:.2} P {:.2}", rb, sx, s2, sh, sf);
+        }
+        if s2 >= sx * 0.88 || (sh >= 0.25 && sh >= 2.0 * sf) {
             rb *= 2.0;
         }
     }
@@ -760,9 +827,9 @@ pub fn analyze(l: &[f32], r: &[f32], sr: f64) -> Analysis {
     a.bal = [b.tot[0] / t, b.tot[1] / t, b.tot[2] / t];
     a.bpm = 120.0;
     a.energy = 5;
-    let f = onsets(&b);
+    let (f, _klo) = onsets(&b);
     if f.len() > 200 {
-        tempo(&f, &mut a);
+        tempo(&f, &b.kick, &mut a);
         fix_half_beat(&mut a);
         refine_grid(&mut a);
     }

@@ -33,6 +33,14 @@ android {
         }
     }
 
+    // shared with the Zene Kereső app: analysis, SoundCloud, sources, download manager, native proxy
+    sourceSets {
+        main {
+            assets.srcDirs += ['../shared/assets']
+            java.srcDirs += ['../shared/java']
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

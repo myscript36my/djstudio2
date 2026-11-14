@@ -5,8 +5,11 @@ var SC = (function () {
   var CID = store('cid'), TOKEN = store('sctoken');
 
   function authHdr(u) { return TOKEN && /^https:\/\/api-v2\.soundcloud\.com\//.test(u) ? { Authorization: 'OAuth ' + TOKEN } : {}; }
-  function getText(u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }); }
-  function getJSON(u) { return fetch(u, { headers: authHdr(u) }).then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.json(); }); }
+  // NET.fetch (shared/net.js) routes through the app's native HTTP layer when available
+  // (signed-in requests keep their Authorization header: they go direct, the DJ app's native SoundCloud path forwards it)
+  function nf(u, o) { var auth = o && o.headers && o.headers.Authorization; return window.NET && !auth ? NET.fetch(u, o) : fetch(u, o); }
+  function getText(u) { return nf(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }); }
+  function getJSON(u) { return nf(u, { headers: authHdr(u) }).then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.json(); }); }
 
   // the id appears as client_id:"…" / client_id=… in the desktop site's scripts and as "clientId":"…" inside
   // the HTML of the mobile site (which is what phones get)
@@ -17,11 +20,15 @@ var SC = (function () {
   // last resort when the site cannot be read at all: the public web-player ids (re-discovered on 401/403)
   var FALLBACK_IDS = ['KKzJxmw11tYpCs6T24P4uUYhqmjalG6M', '39AVoiZVrdvJEMFLH8T0c5WGshQaAPRJ'], fbI = 0;
   function findId(pages) {
-    var i = 0;
-    function nextPage() {
-      if (i >= pages.length) return Promise.reject(new Error('Nem sikerült SoundCloud kliens azonosítót szerezni'));
+    var i = 0, lastErr = null;
+    function nextPage(e) {
+      if (e && e.message) lastErr = e;
+      if (i >= pages.length) return Promise.reject(new Error('A SoundCloud nem érhető el' + (lastErr ? ' (' + lastErr.message + ')' : '') + ' – ellenőrizd az internetet'));
       var base = pages[i++];
       return getText(base[0]).then(function (html) {
+        /* the desktop page embeds the API client in its hydration data; the mobile page has "clientId" */
+        var hy = html.match(/"hydratable"\s*:\s*"apiClient"\s*,\s*"data"\s*:\s*\{\s*"id"\s*:\s*"([a-zA-Z0-9]{32})"/);
+        if (hy) return hy[1];
         var inHtml = idIn(html); if (inHtml) return inHtml;
         var re = /<script[^>]+src="([^"]+\.js)"/g, m, srcs = [];
         while ((m = re.exec(html))) srcs.push(m[1].indexOf('http') === 0 ? m[1] : base[1] + m[1]);
@@ -115,14 +122,14 @@ var SC = (function () {
     url = url.split('?')[0];
     return api('/resolve?url=' + encodeURIComponent(url)).then(toUser).catch(function (e) {
       if (url.indexOf('on.soundcloud.com') < 0) throw new Error('Nem található ilyen profil');
-      return fetch(url).then(function (r) {
+      return nf(url).then(function (r) {
         if (r.url && r.url.indexOf('on.soundcloud.com') < 0) return r.url;
         return r.text().then(function (h) { var m = h.match(/https:\/\/soundcloud\.com\/[\w-]+(\/[\w-]+)?/); if (!m) throw e; return m[0]; });
       }).then(function (full) { return api('/resolve?url=' + encodeURIComponent(full.split('?')[0])).then(toUser); });
     });
   }
 
-  function fetchBuf(u) { return fetch(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }); }
+  function fetchBuf(u) { return nf(u).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }); }
   function concat(bufs) {
     var n = 0, i; for (i = 0; i < bufs.length; i++) n += bufs[i].byteLength;
     var out = new Uint8Array(n), o = 0;

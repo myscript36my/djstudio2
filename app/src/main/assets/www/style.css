@@ -186,3 +186,48 @@ button{touch-action:manipulation}
 .glB{min-width:52px;height:26px;border-radius:6px;color:#fff;font-size:12px;font-weight:bold;display:flex;align-items:center;justify-content:center;margin-right:8px;flex:none;padding:0 4px}
 #gridLib .lr .c1 .a{white-space:normal}
 #top .tb{padding:0 8px}
+/* library 3.0: search box, sources, filters, downloads, preview */
+.qwrap{position:relative;flex:1;min-width:150px;max-width:330px;display:flex;margin-right:6px}
+.qwrap .txt{max-width:none;margin:0;width:100%}
+#sugg{position:absolute;top:35px;left:0;right:0;background:#1d1f23;border:1px solid #3a3d44;border-radius:8px;z-index:25;display:none;max-height:300px;overflow-y:auto;touch-action:pan-y;box-shadow:0 6px 20px rgba(0,0,0,.6)}
+#sugg button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #26292e;color:#ddd;font-size:14px;padding:9px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sugg button.h{color:#9ab}#sugg button.h:before{content:'🕘  '}
+#srcChips{display:flex;margin-right:6px}
+.chip{background:#1a1c20;color:#888;border:1px solid #33363c;border-radius:16px;height:28px;padding:0 11px;font-size:12px;margin-right:5px;white-space:nowrap;flex:none}
+.chip.on{background:#103a52;color:#fff;border-color:#00a8e8}
+.fbar{flex-wrap:wrap;background:#121418;border-radius:8px;padding:4px 6px}
+.fbar span{font-size:12px;color:#999;margin:0 5px 0 4px}
+.fbar select{height:30px;background:#1d1f23;color:#fff;border:1px solid #333;border-radius:8px;font-size:13px;margin-right:6px;padding:0 4px}
+.txt.sm{flex:none;width:120px;height:30px;font-size:13px}
+.txt.num{flex:none;width:62px;height:30px;font-size:13px;margin-right:3px;padding:0 6px}
+.gbar{overflow-x:auto;touch-action:pan-x;padding-bottom:2px}
+.gbar .gsep{width:1px;height:20px;background:#333;margin:0 8px 0 3px;flex:none}
+.lr .src{font-size:9px;padding:0 4px;border-radius:3px;margin-right:5px;color:#000;font-weight:bold;vertical-align:1px}
+.src.sc{background:#ff7a1a}.src.au{background:#cc0fe0;color:#fff}.src.ia{background:#9ab}.src.ja{background:#f5b700}.src.url{background:#888}.src.local{background:#2c2}
+.lr .offm{color:#3e3}
+.lr .ib{width:36px;height:34px;margin-left:4px;border-radius:7px;border:0;background:#2a2d33;color:#ddd;font-size:13px;flex:none;padding:0}
+.lr .ib.have{color:#3e3}.lr .ib.err{color:#f55}.lr .ib.busy{color:#00c3ff;font-size:11px}
+.lr .ib.pv.on{background:#00a8e8;color:#001}
+.lr .ib.sure{background:#a00;color:#fff}
+.lr .op{margin:0 0 0 4px}
+.lr .c3.est{font-style:italic;opacity:.8}
+.lr.album{background:#15181e}
+#dlBadge{background:#00a8e8;color:#001;border-radius:8px;font-size:10px;padding:0 5px;margin-left:5px}
+#dlBadge:empty{display:none}
+#dlq{flex:none;max-height:38%;overflow-y:auto;touch-action:pan-y}
+#dlq .q{display:flex;align-items:center;background:#111317;border:1px solid #22252a;border-radius:8px;padding:3px 6px 3px 10px;margin:3px 0;font-size:12px;min-height:38px}
+#dlq .q .n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#dlq .q i{color:#888;font-style:normal}
+#dlq .bar{width:160px;height:6px;background:#2a2d33;border-radius:3px;margin:0 8px;overflow:hidden;flex:none}#dlq .bar div{height:100%;background:#00a8e8}
+#dlq .st{width:150px;color:#999;text-align:right;margin-right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dlq .ib{width:32px;height:30px;border-radius:7px;border:0;background:#2a2d33;color:#ddd}
+#dlq .qclr{margin:3px 0}
+#prevBar{display:none;align-items:center;background:#0f2c3d;border-radius:8px;padding:3px 8px 3px 4px;margin-top:4px;flex:none}
+#prevBar.show{display:flex}
+#prevT{font-size:12px;color:#fff;flex:none;max-width:45%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-right:10px}
+#prevPos{flex:1;height:10px;background:#081b26;border-radius:5px;overflow:hidden}#prevPos div{height:100%;width:0;background:#00c3ff}
+.lback{padding:9px 10px;color:#00c3ff;font-size:14px}
+#storInfo{margin-right:8px}
+.sb.sure{background:#a00;color:#fff}
+.src.ov{background:#3ddc84}
+.lr .lic{color:#3ddc84}
+#netRes{display:flex;flex-wrap:wrap;font-size:12px}#netRes span{margin:3px 10px 3px 0;color:#999}#netRes .ok{color:#3e3}#netRes .bad{color:#f66}

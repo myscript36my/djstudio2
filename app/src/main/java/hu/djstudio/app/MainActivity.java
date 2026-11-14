@@ -199,6 +199,9 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                // djproxy.local/f?u=… (NET.fetch of the shared music sources) → NetProxy;
+                // direct SoundCloud requests of the DJ page → scProxy (CORS-free native path)
+                if (NetProxy.handles(req)) return NetProxy.handle(req);
                 return scProxy(req);
             }
 
@@ -312,6 +315,7 @@ public class MainActivity extends Activity {
     /** Methods callable from JavaScript as window.AndroidBridge.* */
     private class Bridge {
         private OutputStream out;
+        private Uri pending;
         private String where = "";
         private File legacyFile;
 
@@ -378,6 +382,10 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** true when https://djproxy.local/f?u=... is served natively (see NetProxy) */
+        @JavascriptInterface
+        public boolean hasProxy() { return true; }
+
         @JavascriptInterface
         public void beginFile(String name) {
             closeQuietly();
@@ -417,6 +425,34 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Save an audio file (downloaded track) into Music/DJ Studio so music apps and DJ software see it. */
+        @JavascriptInterface
+        public void beginAudio(String name, String mime) {
+            closeQuietly();
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Audio.Media.DISPLAY_NAME, name);
+                    v.put(MediaStore.Audio.Media.MIME_TYPE, mime == null || mime.isEmpty() ? "audio/mpeg" : mime);
+                    v.put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/DJ Studio");
+                    v.put(MediaStore.Audio.Media.IS_PENDING, 1);
+                    Uri uri = getContentResolver().insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+                    out = uri == null ? null : getContentResolver().openOutputStream(uri);
+                    pending = uri;
+                    where = out == null ? "hiba: nem sikerült létrehozni a fájlt" : "Zene/DJ Studio/" + name;
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_MUSIC);
+                    if (dir != null && !dir.exists()) dir.mkdirs();
+                    File f = new File(dir, name);
+                    out = new FileOutputStream(f);
+                    where = f.getAbsolutePath();
+                }
+            } catch (Exception e) {
+                out = null;
+                where = "hiba: " + e.getMessage();
+            }
+        }
+
         @JavascriptInterface
         public void appendChunk(String base64) {
             if (out == null) return;
@@ -443,6 +479,14 @@ public class MainActivity extends Activity {
                 try { out.flush(); out.close(); } catch (Exception ignored) { }
                 out = null;
             }
+            if (pending != null && Build.VERSION.SDK_INT >= 29) {
+                try {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Audio.Media.IS_PENDING, 0);
+                    getContentResolver().update(pending, v, null, null);
+                } catch (Exception ignored) { }
+            }
+            pending = null;
         }
     }
 

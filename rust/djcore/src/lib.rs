@@ -150,6 +150,28 @@ mod tests {
         assert_eq!(a.low.len(), a.rms.len());
     }
 
+    /// Schranz-like: 160 BPM, every other kick much louder plus an off-beat on the strong ones – a comb
+    /// filter alone prefers 80 BPM here; the kick spacing must bring it back to 160.
+    #[test]
+    fn fast_accented_kicks_not_halved() {
+        let (sr, bpm, secs) = (22050.0, 160.0, 40.0);
+        let n = (sr * secs) as usize;
+        let bl = 60.0 / bpm;
+        let mut l = vec![0f32; n];
+        for i in 0..n {
+            let t = i as f64 / sr;
+            let k = (t / bl).floor() as i64;
+            let bt = t - k as f64 * bl;
+            let acc = if k % 2 == 0 { 1.0 } else { 0.35 };
+            let kick = if bt < 0.12 { (2.0 * std::f64::consts::PI * (48.0 + 90.0 * (-bt * 45.0).exp()) * bt).sin() * (-bt * 22.0).exp() * 0.8 * acc } else { 0.0 };
+            let off = (t / (2.0 * bl)) % 1.0;
+            let perc = if (off - 0.75).abs() < 0.01 { 0.4 * (((i * 7919) % 200) as f64 / 100.0 - 1.0) } else { 0.0 };
+            l[i] = (kick + perc) as f32;
+        }
+        let a = analysis::analyze(&l, &l, sr);
+        assert!((a.bpm - 160.0).abs() < 0.1, "bpm {}", a.bpm);
+    }
+
     #[test]
     fn stems_shares_sum() {
         let (l, r) = synth(128.0, 22050.0, 6.0, 0.0);
