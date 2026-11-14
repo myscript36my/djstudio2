@@ -35,6 +35,7 @@ var AI = (function () {
     var st = STYLES[S.style] || STYLES.classic, de = a.energy && ref.en ? a.energy - ref.en : null;
     var dl = a.loud != null && ref.loud != null ? a.loud - ref.loud : 0, sE = de != null ? 1 - Math.min(1, Math.abs(de - st.enStep) / 4) : 1 - Math.min(1, Math.abs(dl - 0.7) / 6);
     if (st.bpmUp && a.bpm && ref.bpm && a.bpm < ref.bpm * 0.97) sB *= 0.6; // hard techno keeps pushing the tempo
+    if (st.bpmRange && a.bpm && (a.bpm < st.bpmRange[0] || a.bpm > st.bpmRange[1])) { sB *= 0.7; why.push('tempó a ' + st.bpmRange[0] + '–' + st.bpmRange[1] + ' sávon kívül'); }
     why.push((sK >= 0.85 ? '✓ ' : sK >= 0.5 ? '~ ' : '✗ ') + 'hangnem ' + (ref.cam || '?') + '→' + a.camelot);
     why.push((sB >= 0.75 ? '✓ ' : sB > 0.3 ? '~ ' : '✗ ') + 'BPM ' + Math.round(ref.bpm) + '→' + Math.round(a.bpm));
     if (de != null) why.push('energia ' + ref.en + '→' + a.energy); else if (a.loud != null && ref.loud != null) why.push(dl > 1 ? 'energia ↑' : dl < -1.5 ? 'energia ↓' : 'energia =');
@@ -67,11 +68,23 @@ var AI = (function () {
       desc: 'Simított crossfade, basszuscsere középen.' },
     svetec: { name: 'Svetec (hard techno)', beats: 16, phrase: 16, wB: 0.38, wK: 0.27, wE: 0.35, enStep: 1, bpmUp: true, inAt: 'drop', glide: true,
       desc: 'Gyors, agresszív: rövid keverés, a bejövő DROP-ja a keverés végére esik, kemény basszusvágás ütemre, kimenő szám felüláteresztő szűrővel felhúzva és ECHO-val kivezetve, utána a tempó felfelé tolva.' },
-    kobosil: { name: 'Kobosil (berlini techno)', beats: 64, phrase: 32, wB: 0.35, wK: 0.5, wE: 0.15, enStep: 0, bpmUp: false, inAt: 'intro', glide: false,
-      desc: 'Hosszú, hipnotikus átmenet: a bejövő szám előbb csak a magasakkal szól, aztán a középekkel, a basszus fokozatosan cserél a frázishatáron, a kimenő szám lassan aluláteresztő szűrőbe süllyed.' }
+    kobosil: { name: 'Kobosil (ipari techno)', beats: 16, phrase: 16, wB: 0.4, wK: 0.25, wE: 0.35, enStep: 0.5, bpmUp: false, inAt: 'drop', glide: true, bpmRange: [138, 150],
+      desc: 'Ipari, feszes, gyors átkeverés 138–150 BPM-en, négy váltakozó technikával: basszusvágás (16 ütem), loop-roll (16), echo-kidobás (8), szűrő-slam (32). A bejövő szám DROP-ja a keverés végére esik, a basszus mindig ütemre, egy lépésben cserél.' }
   };
   function style() { return STYLES[S.style] || STYLES.classic; }
-  function mixBeats() { return S.beats === 'auto' || !S.beats ? style().beats : S.beats; }
+  /* Kobosil-style transition techniques. All times are fractions of the blend, so they also work with a
+   * manually chosen length; `beats` is the natural length (at 145 BPM: 8 = 3.3 s, 16 = 6.6 s, 32 = 13.2 s). */
+  var KTECH = {
+    cut:   { name: 'Basszusvágás', beats: 16 },
+    loop:  { name: 'Loop-roll', beats: 16 },
+    'throw': { name: 'Echo-kidobás', beats: 8 },
+    slam:  { name: 'Szűrő-slam', beats: 32 }
+  }, KORDER = ['cut', 'loop', 'throw', 'slam'];
+  function ktech() { var k = S.ktech && KTECH[S.ktech] ? S.ktech : KORDER[(AM.ti || 0) % KORDER.length]; return k; }
+  function mixBeats() {
+    if (S.beats !== 'auto' && S.beats) return S.beats;
+    return S.style === 'kobosil' ? KTECH[ktech()].beats : style().beats;
+  }
   var AM = { on: false, kaT: 0, phase: 'idle', cur: null, nx: null, nextId: null, p: 0, cb0: 0, from: -1, to: 1, force: false, lastMsg: '', glide: null };
   function status(t) { AM.lastMsg = t; var el = $('#amStat'); if (el) el.textContent = t; }
   function playingDeck() {
@@ -148,7 +161,9 @@ var AI = (function () {
     setXfSides(cur, nx);
     E.setXfader(AM.from);
     nx.setFader(1); resetDeckFx(nx);
-    if (S.eq === '1') { nx.setVal('low', -1); if (S.style === 'kobosil') { nx.setVal('mid', -0.6); nx.setVal('hi', -0.7); } }
+    AM.tech = S.style === 'kobosil' ? ktech() : null; AM.once = {};
+    if (S.eq === '1') nx.setVal('low', -1);
+    if (AM.tech === 'slam') nx.setMixFilter(1500, 22000); // hats and tops only at first
     if (nx.loopOn) nx.exitLoop();
     if (nx.fxOn) nx.setFx({ on: false });
     E.setMaster(cur); nx.sync = true;
@@ -157,12 +172,13 @@ var AI = (function () {
     kickAlign(cur, true); kickAlign(nx, true); // line up on the drums actually playing, not only on the grids
     nx.play(); nx.doSync(true); AM.kaT = 0;
     if (cur.meta) hist[cur.meta.id] = 1;
-    AM.cur = cur; AM.nx = nx; AM.cb0 = beatPos(cur); AM.p = 0; AM.phase = 'mixing'; AM.force = false; AM.beats = beats; AM.echo = false; AM.glide = null;
-    status(st.name + ': ' + LET[cur.i] + ' → ' + LET[nx.i] + ' (' + beats + ' ütem)');
+    AM.cur = cur; AM.nx = nx; AM.cb0 = beatPos(cur); AM.nb0 = null; AM.p = 0; AM.phase = 'mixing'; AM.force = false; AM.beats = beats; AM.echo = false; AM.glide = null;
+    status(st.name + (AM.tech ? ' · ' + KTECH[AM.tech].name : '') + ': ' + LET[cur.i] + ' → ' + LET[nx.i] + ' (' + beats + ' ütem ≈ ' + (beats * cur.beatLen() / Math.max(0.05, cur.rate())).toFixed(1) + ' mp)');
   }
   function endMix() {
     var cur = AM.cur, nx = AM.nx;
-    if (cur) { cur.pause(); resetDeckFx(cur); if (cur.fxOn) cur.setFx({ on: false }); }
+    if (cur) { if (cur.loopOn) cur.exitLoop(); cur.pause(); resetDeckFx(cur); if (cur.fxOn) cur.setFx({ on: false }); }
+    if (S.style === 'kobosil') AM.ti = (AM.ti || 0) + 1;
     if (nx) {
       resetDeckFx(nx); nx.sync = false; nx.corr = 0; nx.updateRate(); E.setMaster(nx); if (nx.meta) hist[nx.meta.id] = 1;
       // Svetec style: after the cut, push the new track back up to its own (usually faster) tempo
@@ -186,20 +202,55 @@ var AI = (function () {
       if (!AM.echo && p >= 1 - 4 / B) { AM.echo = true; cur.setFx({ type: 'echo', beat: 0.5, level: 0.65, on: true }); }
       if (p >= 1 - 2 / B) { cur.setVal('mid', -1); cur.setVal('hi', -1); } // dry out, the echo tail keeps ringing
     } else if (S.style === 'kobosil') {
-      x = ramp(p, 0, 0.15) * 0.5 + ramp(p, 0.85, 1) * 0.5;
-      x = x * x * (3 - 2 * x);
-      E.setXfader(AM.from + (AM.to - AM.from) * x);
-      if (eq) {
-        nx.setVal('hi', -0.7 + 0.7 * ramp(p, 0.05, 0.4));
-        nx.setVal('mid', -0.6 + 0.6 * ramp(p, 0.25, 0.6));
-        var sw = ramp(p, 0.62, 0.75); cur.setVal('low', -sw); nx.setVal('low', -1 + sw);
-        cur.setVal('hi', -0.6 * ramp(p, 0.7, 0.95)); cur.setVal('mid', -0.5 * ramp(p, 0.8, 1));
-      }
-      cur.setMixFilter(10, 22000 * Math.pow(900 / 22000, ramp(p, 0.72, 1))); // slow LPF dive
+      kobosil(p, cur, nx, eq);
     } else {
       x = p * p * (3 - 2 * p);
       E.setXfader(AM.from + (AM.to - AM.from) * x);
       if (eq) { var s2 = ramp(p, 0.45, 0.55); cur.setVal('low', -s2); nx.setVal('low', -1 + s2); cur.setVal('hi', -0.4 * ramp(p, 0.6, 1)); }
+    }
+  }
+  function once(k, cond, fn) { if (cond && !AM.once[k]) { AM.once[k] = 1; fn(); } }
+  function expo(a, b, x) { return a * Math.pow(b / a, clamp(x, 0, 1)); }
+  /* Kobosil-style techniques: the incoming track is slammed to full level within one beat with its bass
+   * killed, the two basses never play together (hard swap on a bar line), and the outgoing track leaves
+   * through a filter / loop / echo instead of a slow fade. */
+  function kobosil(p, cur, nx, eq) {
+    var B = AM.beats, T = AM.tech || 'cut', x;
+    var inFast = ramp(p, 0, 1 / B) * 0.5;            // to the centre within the first beat
+    var outCut = p >= 1 - 0.25 / B ? 0.5 : 0;        // hard cut on the last quarter beat
+    if (T === 'cut') {
+      // 0 %: in, bass killed · 50 %: bass swap · 50–94 %: HPF 30 Hz → 1.8 kHz on the outgoing · last 2 beats: echo ½, then cut
+      E.setXfader(AM.from + (AM.to - AM.from) * (inFast + outCut));
+      if (eq) { var sw = p >= 0.5 ? 1 : 0; cur.setVal('low', -sw); nx.setVal('low', -1 + sw); nx.setVal('mid', -0.25 * (1 - ramp(p, 0, 0.5))); }
+      cur.setMixFilter(expo(30, 1800, ramp(p, 0.5, 0.94)), 22000);
+      once('echo', p >= 1 - 2 / B, function () { cur.setFx({ type: 'echo', beat: 0.5, level: 0.55, on: true }); });
+      once('dry', p >= 1 - 1 / B, function () { cur.setVal('mid', -1); cur.setVal('hi', -1); });
+    } else if (T === 'loop') {
+      // 0 %: 4-beat loop on the outgoing · 50 %: 2 beats + bass swap · 75 %: 1 · 87.5 %: ½ · 94 %: ¼ · HPF rises · cut on the drop
+      E.setXfader(AM.from + (AM.to - AM.from) * (inFast + outCut));
+      // the incoming track takes over as tempo master first: it must not chase the phase of a sub-beat loop
+      once('l4', true, function () { nx.sync = false; nx.corr = 0; nx.updateRate(); E.setMaster(nx); cur.autoLoop(4); });
+      once('l2', p >= 0.5, function () { cur.loopResize(0.5); });
+      once('l1', p >= 0.75, function () { cur.loopResize(0.5); });
+      once('lh', p >= 0.875, function () { cur.loopResize(0.5); });
+      once('lq', p >= 0.9375, function () { cur.loopResize(0.5); });
+      if (eq) { var sw2 = p >= 0.5 ? 1 : 0; cur.setVal('low', -sw2); nx.setVal('low', -1 + sw2); }
+      cur.setMixFilter(expo(30, 2500, ramp(p, 0.5, 1)), 22000);
+    } else if (T === 'throw') {
+      // 0 %: in · 50 %: bass swap · 62 %: echo ¾ on the outgoing · 75 %: outgoing dry signal killed, only the echo tail rings · 100 %: out
+      E.setXfader(AM.from + (AM.to - AM.from) * (ramp(p, 0, 0.5 / B) * 0.5 + outCut));
+      if (eq) { var sw3 = p >= 0.5 ? 1 : 0; cur.setVal('low', -sw3); nx.setVal('low', -1 + sw3); }
+      once('echo', p >= 0.625, function () { cur.setFx({ type: 'echo', beat: 0.75, level: 0.7, on: true }); });
+      once('dry', p >= 0.75, function () { cur.setVal('low', -1); cur.setVal('mid', -1); cur.setVal('hi', -1); });
+    } else {
+      // slam: 0–50 %: incoming through a 1.5 kHz high-pass (hats only) · 50–75 %: opens to 300 Hz · 75 %: filter off + bass swap
+      //       75–100 %: outgoing low-pass 22 kHz → 500 Hz · 87.5 %: reverb on the outgoing
+      x = ramp(p, 0, 2 / B) * 0.5 + ramp(p, 0.9, 1) * 0.5;
+      E.setXfader(AM.from + (AM.to - AM.from) * x);
+      nx.setMixFilter(p >= 0.75 ? 10 : expo(1500, 300, ramp(p, 0.5, 0.75)), 22000);
+      if (eq) { var sw4 = p >= 0.75 ? 1 : 0; cur.setVal('low', -sw4); nx.setVal('low', -1 + sw4); }
+      cur.setMixFilter(10, expo(22000, 500, ramp(p, 0.75, 1)));
+      once('rev', p >= 0.875, function () { cur.setFx({ type: 'reverb', level: 0.5, on: true }); });
     }
   }
   function tick() {
@@ -208,9 +259,11 @@ var AI = (function () {
     if (AM.phase === 'mixing') {
       var cur = AM.cur, nx = AM.nx;
       if (!nx.playing) { endMix(); return; }
-      var p = cur.playing && cur.an ? (beatPos(cur) - AM.cb0) / AM.beats : 1;
+      // progress in beats of the incoming track (it never loops; both run at the same tempo while synced)
+      if (AM.nb0 == null) AM.nb0 = beatPos(nx);
+      var p = cur.playing && cur.an ? (beatPos(nx) - AM.nb0) / AM.beats : 1;
       p = clamp(p, 0, 1); AM.p = p;
-      if (++AM.kaT % 8 === 0) { kickAlign(cur); kickAlign(nx); gridStatus(); } // ~2×/s
+      if (++AM.kaT % 8 === 0) { if (!cur.loopOn) { kickAlign(cur); kickAlign(nx); } gridStatus(); } // ~2×/s
       shape(p);
       if (p >= 1) endMix();
       return;
@@ -282,7 +335,9 @@ var AI = (function () {
     var s = norm(raw), d = deckIn(s), D = DK[d], C = U.C, L = LET[d], off = /\b(ki|kikapcs\w*|nemit\w*|vedd ki|nelkul|off|torol\w*|le)\b/.test(s), on = /\b(be|bekapcs\w*|vissza\w*|on|kerem)\b/.test(s);
     function done(msg) { U.toast('🎤 „' + raw + '” → ' + msg, 3200); return true; }
     if (/svetec|szvetec|hard ?techno/.test(s)) { setStyle('svetec'); if (/automix|indit|be\b/.test(s)) setAutomix(true); return done('stílus: Svetec'); }
-    if (/kobosil|kobozil|kobosel|berlin/.test(s)) { setStyle('kobosil'); if (/automix|indit|be\b/.test(s)) setAutomix(true); return done('stílus: Kobosil'); }
+    var kv = /basszusvag|bass ?cut/.test(s) ? 'cut' : /loop ?roll|hurok ?roll/.test(s) ? 'loop' : /kidob|echo ?throw|echo ?out/.test(s) ? 'throw' : /slam|szuro ?slam/.test(s) ? 'slam' : null;
+    if (kv) { S.ktech = kv; S.style = 'kobosil'; save(); AM.planT = null; syncSheet(); if (/most|indit|mehet/.test(s)) mixNow(); return done('Kobosil-technika: ' + KTECH[kv].name); }
+    if (/kobosil|kobozil|kobosel|berlin|ipari/.test(s)) { setStyle('kobosil'); if (/automix|indit|be\b/.test(s)) setAutomix(true); return done('stílus: Kobosil'); }
     if (/klasszikus|normal stilus/.test(s)) { setStyle('classic'); return done('stílus: klasszikus'); }
     if (/automix|auto mix|automata|dj mod/.test(s)) { setAutomix(!off); return done('Automix ' + (off ? 'KI' : 'BE')); }
     if (/(at ?usztat|keverj|atmenet|kevers|valts|kovetkezo szamra)/.test(s)) { var nb = numIn(s); if (nb && [4, 8, 16, 32, 64].indexOf(nb) >= 0) { S.beats = nb; save(); } mixNow(); return done('átúsztatás ' + mixBeats() + ' ütem alatt'); }
@@ -349,6 +404,7 @@ var AI = (function () {
     '<div class="srow"><span>Grid-ellenőrzés</span><span id="amGrid" class="hintl aiDesc"></span><button class="sb" id="amGl" style="margin-left:8px">📐 Grid-kezelő</button></div>' +
     '<div class="srow"><span>Keverési stílus</span><div id="amStyle">' + Object.keys(STYLES).map(function (k) { return '<button class="sb" data-v="' + k + '">' + STYLES[k].name + '</button>'; }).join('') + '</div></div>' +
     '<div class="srow"><span></span><span id="amDesc" class="hintl aiDesc"></span></div>' +
+    '<div class="srow" id="amKtRow"><span>Kobosil-technika</span><div id="amKt"><button class="sb" data-v="rot">Váltakozó</button>' + KORDER.map(function (k) { return '<button class="sb" data-v="' + k + '">' + KTECH[k].name + ' (' + KTECH[k].beats + ')</button>'; }).join('') + '</div></div>' +
     '<div class="srow"><span>Átmenet hossza</span><div id="amBeats"><button class="sb" data-v="auto">Stílus szerint</button>' + [8, 16, 32, 64].map(function (b) { return '<button class="sb" data-v="' + b + '">' + b + ' ütem</button>'; }).join('') + '</div></div>' +
     '<div class="srow"><span>Keverés</span><div id="amEq"><button class="sb" data-v="1">Basszuscsere (EQ)</button><button class="sb" data-v="0">Csak crossfader</button></div></div>' +
     '<div class="srow"><span>Zenék forrása</span><div id="amSrc"><button class="sb" data-v="list">Aktuális lista</button><button class="sb" data-v="all">Lista + minden elemzett</button></div></div>' +
@@ -366,10 +422,10 @@ var AI = (function () {
   }
   $$('#amOn [data-v]').forEach(function (b) { b.addEventListener('click', function () { setAutomix(b.getAttribute('data-v') === '1'); }); });
   group('amBeats', 'beats', function (v) { return v === 'auto' ? 'auto' : Number(v); });
-  $$('#amStyle [data-v]').forEach(function (b) { b.addEventListener('click', function () { setStyle(b.getAttribute('data-v')); renderRec(); }); }); group('amEq', 'eq', String); group('amSrc', 'src', String, renderRec);
+  $$('#amStyle [data-v]').forEach(function (b) { b.addEventListener('click', function () { setStyle(b.getAttribute('data-v')); renderRec(); }); }); group('amEq', 'eq', String); group('amKt', 'ktech', function (v) { return v === 'rot' ? '' : v; }, function () { AM.planT = null; }); group('amSrc', 'src', String, renderRec);
   function syncSheet() {
     var mark = function (id, v) { $$('#' + id + ' [data-v]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-v') === String(v)); }); };
-    mark('amOn', AM.on ? '1' : '0'); mark('amBeats', S.beats); mark('amStyle', S.style);
+    mark('amOn', AM.on ? '1' : '0'); mark('amBeats', S.beats); mark('amStyle', S.style); mark('amKt', S.ktech || 'rot'); var kr = $('#amKtRow'); if (kr) kr.style.display = S.style === 'kobosil' ? '' : 'none';
     var ds = $('#amDesc'); if (ds) ds.textContent = style().desc; mark('amEq', S.eq); mark('amSrc', S.src);
     var vb = $('#aiVoice'); if (vb) { vb.textContent = V.busy ? '■ Figyelek…' : '🎤 Hangparancs'; vb.classList.toggle('on', V.busy); }
     status(AM.lastMsg || (AM.on ? 'Automix bekapcsolva' : 'Automix kikapcsolva'));
@@ -399,7 +455,7 @@ var AI = (function () {
   U.collect();
 
   return {
-    verifyDeck: verifyDeck, recommend: recommend, exec: exec, setStyle: setStyle, STYLES: STYLES, listen: listen, setAutomix: setAutomix, mixNow: mixNow, state: AM,
+    KTECH: KTECH, verifyDeck: verifyDeck, recommend: recommend, exec: exec, setStyle: setStyle, STYLES: STYLES, listen: listen, setAutomix: setAutomix, mixNow: mixNow, state: AM,
     onLoaded: function (d, t) { if (U.isOpen('aiSheet')) renderRec(); },
     // called from the native Android speech recogniser
     voice: function (kind, data) { if (kind === 'result') onResult(data); else if (kind === 'error') onError(data); else if (kind === 'ready') U.toast('🎤 Figyelek…', 2000); else if (kind === 'end') { V.busy = false; syncSheet(); } }

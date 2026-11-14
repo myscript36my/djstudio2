@@ -22,6 +22,21 @@ A számítási mag Rustban van megírva, és WebAssembly-ként fut az appon bel�
 - Más nyilvános profil is megnyitható (név, felhasználónév vagy link); a „↩ Vissza a saját profilomra” gomb visszaállít.
 - Profilonként: ♥ Kedveltek · 🎵 Saját számok · 📃 Lejátszási listák · ⭐ Kedvelt listák · 🔁 Repostok · 📰 Hírfolyam
 
+## 🏭 Kobosil-stílusú keverés – pontos paraméterek
+
+🤖 MI → Keverési stílus: **Kobosil (ipari techno)** → Kobosil-technika: Váltakozó vagy egy fix technika. Az értékek a stílus ismert jegyei (gyors, kemény, ipari techno; rövid átmenetek; a két basszus sosem szól együtt) alapján készült beállítások, nem Kobosil saját presetjei.
+
+**Alapok:** 138–150 BPM (az ajánló ezt a sávot részesíti előnyben, energia azonos vagy +1) · a bejövő szám DROP-ja a keverés végére esik · a keverés 16 ütemes frázishatáron indul · a bejövő szám 1 ütemen belül teljes hangerőn, LOW kill-lel · basszuscsere mindig egy lépésben, ütemre · keverés után a tempó 32 ütem alatt visszaáll a szám saját tempójára.
+
+| Technika | Hossz | 140 / 145 / 150 BPM | Lépések (ütemben) |
+|---|---|---|---|
+| **Basszusvágás** | 16 ütem | 6,9 / 6,6 / 6,4 mp | 0: bejövő be, LOW kill, MID −25%→0 · **8: basszuscsere** · 8–15: kimenőn HPF 30 Hz → 1,8 kHz · 14: ECHO ½ ütem, szint 55% · 15: kimenő MID+HI kill · 15,75: vágás |
+| **Loop-roll** | 16 ütem | 6,9 / 6,6 / 6,4 mp | 0: kimenőn 4 ütemes loop · **8: loop 2 + basszuscsere** · 12: loop 1 · 14: ½ · 15: ¼ · 8–16: HPF 30 Hz → 2,5 kHz · 15,75: vágás a dropra |
+| **Echo-kidobás** | 8 ütem | 3,4 / 3,3 / 3,2 mp | 0: bejövő be, LOW kill · **4: basszuscsere** · 5: kimenőn ECHO ¾ ütem, szint 70% · 6: kimenő LOW+MID+HI kill (csak a visszhang szól) · 7,75: vágás |
+| **Szűrő-slam** | 32 ütem | 13,7 / 13,2 / 12,8 mp | 0–16: bejövő 1,5 kHz HPF-fel (csak cinek) · 16–24: HPF 1,5 kHz → 300 Hz · **24: HPF ki + basszuscsere** · 24–32: kimenőn LPF 22 kHz → 500 Hz · 28: REVERB 50% · 29–32: crossfader át |
+
+Hangparancs: „Kobosil stílus”, „basszusvágás”, „loop roll”, „echo kidobás”, „szűrő slam” (+ „most” az azonnali indításhoz).
+
 ## 📐 Grid-kezelő (📐 gomb a felső sávban)
 
 Külön képernyő az összes elemzett szám gridjéhez, két automatikus listával:
@@ -69,7 +84,7 @@ Külön képernyő az összes elemzett szám gridjéhez, két automatikus listá
 
 | Funkció | Mit csinál |
 |---|---|
-| **Keverési stílusok** | **Svetec (hard techno):** gyors, 16 ütemes keverés; a bejövő szám DROP-ja pont a keverés végére esik, kemény basszusvágás ütemre, a kimenő szám felüláteresztő szűrővel felhúzva és ECHO-val kivezetve, utána a tempó felfelé tolva, energiaemelő számválasztás. **Kobosil (berlini techno):** hosszú, 64 ütemes hipnotikus átmenet; a bejövő szám előbb a magasakkal, aztán a középekkel jön be, a basszus a frázishatáron cserél, a kimenő szám lassan aluláteresztő szűrőbe süllyed; hangnem-pontos, egyenletes energiájú válogatás. **Klasszikus:** simított crossfade. *(A két DJ ismert keverési technikáját utánzó stílusbeállítások – nem az ő felvételeik.)* |
+| **Keverési stílusok** | **Svetec (hard techno):** gyors, 16 ütemes keverés; a bejövő szám DROP-ja pont a keverés végére esik, kemény basszusvágás ütemre, a kimenő szám felüláteresztő szűrővel felhúzva és ECHO-val kivezetve, utána a tempó felfelé tolva, energiaemelő számválasztás. **Kobosil (ipari techno):** feszes, gyors átkeverés négy váltakozó technikával (lásd a „Kobosil-stílusú keverés” táblázatot). **Klasszikus:** simított crossfade. *(A két DJ ismert keverési technikáját utánzó stílusbeállítások – nem az ő felvételeik.)* |
 | **Automix** (🤖 MI gomb) | Magától választja a következő számot, betölti a másik deckre, ütemre szinkronizálja, és 8/16/32/64 ütem alatt átúsztat, basszuscserével (EQ), mint egy DJ. „Átúsztatás most” gombbal bármikor indítható. Ha te töltesz be valamit a másik deckre, azt használja. |
 | **Számajánló** | Hangnem (Camelot), BPM és energia alapján pontozza a listád számait, és megmondja, miért illik (✓ hangnem 8A→9A · BPM 124→126 · energia ↑). A már lejátszottakat hátrébb sorolja. Tipp: ☰ Zenék → ⚡ Lista elemzése a pontosabb ajánláshoz. |
 | **STEM / sávbontás** (deck → STEM fül) | VOKÁL, DOB, BASSZUS, DALLAM külön ki-be kapcsolható; ACAPELLA és INSTR. (karaoke) gomb. Számonként egyszer kiszámolja (néhány mp – fél perc), utána késleltetés nélkül szól. Ez telefonon futó jelfeldolgozás, nem felhős neurális háló: a dob és a basszus jól leválik, az ének közepes minőségben. |
