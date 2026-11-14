@@ -15,7 +15,7 @@ var UI = (function () {
   function buzz() { if (S.vib === '1' && navigator.vibrate) try { navigator.vibrate(10); } catch (e) {} }
 
   var S = store('settings_m') || {};
-  var DEF = { theme: 'rgb', color: 'filter', mt: '1', ag: '1', jog: 'nudge', vib: '1', zoomI: 3, cp: 0.5 };
+  var DEF = { theme: 'rgb', color: 'filter', mt: '1', ag: '1', jog: 'nudge', vib: '1', zoomI: 3, cp: 0.5, dlPar: '2', autoOff: '0', expBpm: '1' };
   Object.keys(DEF).forEach(function (k) { if (S[k] == null) S[k] = DEF[k]; });
   function saveS() { store('settings_m', S); }
   E.setColorType(S.color); E.setColorParam(S.cp);
@@ -349,8 +349,8 @@ var UI = (function () {
 
   /* ---------- sheets ---------- */
   function isOpen(id) { return $('#' + id).classList.contains('show'); }
-  function closeSheets() { $$('.sheet').forEach(function (s) { s.classList.remove('show'); }); }
-  function openSheet(id) { closeSheets(); $('#' + id).classList.add('show'); if (id === 'settings') syncSettings(); if (id === 'lib') renderLibMarks(); buzz(); }
+  function closeSheets() { $$('.sheet').forEach(function (s) { s.classList.remove('show'); }); if (typeof pv !== 'undefined' && pv) stopPrev(); }
+  function openSheet(id) { closeSheets(); $('#' + id).classList.add('show'); if (id === 'settings') syncSettings(); if (id === 'lib') { renderLibMarks(); updDlMarks(); } if (id === 'settings') updStor(); buzz(); }
   $$('[data-close]').forEach(function (b) { b.addEventListener('click', function () { $('#' + b.getAttribute('data-close')).classList.remove('show'); }); });
 
   /* FX picker */
@@ -391,62 +391,197 @@ var UI = (function () {
   });
   $('#midiReset').onclick = function () { if (window.MIDI) { MIDI.reset(); toast('MIDI alaphelyzet'); } };
 
-  /* ---------- library ---------- */
-  var libItems = [], libRaw = [], libNext = null, libLoader = null, sortMode = 0, onlyMatch = false, cache = {}, cacheKeys = [], analyzed = store('analyzed') || {};
-  function meta(t) { if (t.local) return { id: t.id, title: t.title, artist: 'Saját zene', dur: 0 }; return { id: 'sc' + t.id, title: t.title, artist: t.user ? t.user.username : '', dur: (t.full_duration || t.duration || 0) / 1000, art: t.artwork_url }; }
+  /* ---------- library: multi-source search, trends, offline downloads, preview ---------- */
+  var libItems = [], libRaw = [], libNext = null, libLoader = null, sortMode = 0, onlyMatch = false, cache = {}, cacheKeys = [], analyzed = store('analyzed') || {}, curTab = '', deckTrack = [null, null, null, null], albumBack = null;
+  var L = $('#libList'), dlq = document.createElement('div'); dlq.id = 'dlq'; L.parentNode.insertBefore(dlq, L);
+  function meta(t) { return Sources.info(t); }
+  /* BPM/key known for a track: own analysis > offline record > source metadata (Audius) */
+  function anOf(t) {
+    var m = meta(t), a = analyzed[m.id]; if (a) return a;
+    var r = Offline.rec(m.id); if (r && r.an) return r.an;
+    if (m.bpm || m.camelot) return { bpm: m.bpm, key: m.key, camelot: m.camelot, est: true };
+    return null;
+  }
+  function remember(t, an, dur) {
+    var m = meta(t);
+    analyzed[m.id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, ts: Date.now(), sc: t.local ? null : Sources.slim(t) };
+    if (dur && analyzed[m.id].sc && !analyzed[m.id].sc.src) analyzed[m.id].sc.full_duration = dur * 1000;
+    store('analyzed', analyzed);
+  }
   function refCam() { var D = DK[sel]; return D.an ? D.camelotNow() : null; }
-  function setTab(t) { $$('#lib [data-tab]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === t); }); }
+  function setTab(t) { curTab = t; albumBack = t ? null : albumBack; $$('#lib [data-tab]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === t); }); $('#genreBar').hidden = t !== 'trend'; dlq.style.display = t === 'offline' ? '' : 'none'; }
+  function setInfo(s) { $('#libInfo').textContent = s || ''; }
+  function camNum(c) { return c ? parseInt(c, 10) * 2 + (c.slice(-1) === 'B') : 99; }
+  function bpmDist(a, b) { return Math.min(Math.abs(a - b), Math.abs(a * 2 - b), Math.abs(a / 2 - b)); }
+  var SRC_L = { sc: 'SC', au: 'AUDIUS', ia: 'ARCHIVE', ja: 'JAMENDO', url: 'LINK', local: 'SAJÁT' };
+  function dlBtn(id) {
+    var s = DL.stateOf(id), j = null;
+    if (s === 'have') return ['✓', 'have'];
+    if (s === 'dl') { DL.jobs().forEach(function (x) { if (x.id === id) j = x; }); return [Math.round((j ? j.p : 0) * 100) + '%', 'busy']; }
+    if (s === 'wait') return ['…', 'busy'];
+    if (s === 'ana') return ['⚙', 'busy'];
+    if (s === 'err') return ['!', 'err'];
+    return ['⬇', ''];
+  }
   function renderLib(items, msg, append) {
     if (items) libRaw = append ? libRaw.concat(items) : items;
-    var L = $('#libList'); if (!append) L.innerHTML = '';
+    if (!append) L.innerHTML = '';
     if (msg) { libItems = []; L.innerHTML = '<div class="msg">' + esc(msg) + '</div>'; return; }
-    var rc = refCam(), arr = libRaw.slice();
-    if (onlyMatch && rc) arr = arr.filter(function (t) { var a = analyzed[meta(t).id]; return a && E.compat(a.camelot, rc); });
-    if (sortMode === 1) arr.sort(function (a, b) { var x = analyzed[meta(a).id], y = analyzed[meta(b).id]; return (x ? x.bpm : 999) - (y ? y.bpm : 999); });
-    if (sortMode === 2) arr.sort(function (a, b) { var x = analyzed[meta(a).id], y = analyzed[meta(b).id]; return (x ? parseInt(x.camelot, 10) * 2 + (x.camelot.slice(-1) === 'B') : 99) - (y ? parseInt(y.camelot, 10) * 2 + (y.camelot.slice(-1) === 'B') : 99); });
+    var rc = refCam(), arr = libRaw.slice(), D = DK[sel];
+    if (onlyMatch && rc) arr = arr.filter(function (t) { var a = anOf(t); return a && a.camelot && E.compat(a.camelot, rc); });
+    if (sortMode === 1) arr.sort(function (a, b) { var x = anOf(a), y = anOf(b); return ((x && x.bpm) || 999) - ((y && y.bpm) || 999); });
+    if (sortMode === 2) arr.sort(function (a, b) { var x = anOf(a), y = anOf(b); return camNum(x && x.camelot) - camNum(y && y.camelot); });
+    if (sortMode === 3 && D.an) {
+      var bpm = D.an.bpm, sc = function (t) { var a = anOf(t); if (!a || !a.bpm) return 5000; return (a.camelot && rc && E.compat(a.camelot, rc) ? 0 : 1000) + bpmDist(a.bpm, bpm); };
+      arr.sort(function (a, b) { return sc(a) - sc(b); });
+    }
     var start = append && libItems.length && sortMode === 0 && !onlyMatch ? libItems.length : 0; if (!start) L.innerHTML = '';
     libItems = arr;
-    if (!arr.length) { L.innerHTML = '<div class="msg">' + (onlyMatch ? 'Nincs illő, már elemzett szám.' : 'Nincs találat.') + '</div>'; return; }
-    var frag = document.createDocumentFragment();
-    for (var i = start; i < arr.length; i++) (function (t, i) {
-      var m = meta(t), a = analyzed[m.id], r = document.createElement('div'); r.className = 'lr'; r.setAttribute('data-i', i);
-      var art = m.art ? m.art.replace('-large', '-t67x67') : '';
-      r.innerHTML = (art ? '<img loading="lazy" src="' + esc(art) + '">' : '<div class="ph"></div>') + '<span class="c1"><div><span class="dotw"></span>' + esc(m.title) + '</div><div class="a">' + esc(m.artist) + '</div></span>' +
-        '<span class="c2">' + (a ? (a.bpm % 1 ? a.bpm.toFixed(1) : a.bpm) : '') + '</span><span class="c3">' + (a ? a.camelot + ' ' + a.key : '') + '</span><span class="c4">' + (m.dur ? fmt(m.dur) : '') + '</span>' +
-        LET.map(function (l, d) { return '<button class="ld" data-d="' + d + '" style="color:' + COL[d] + '">' + l + '</button>'; }).join('');
-      r.addEventListener('click', function (e) { var b = e.target.closest('.ld'); loadTrack(b ? +b.getAttribute('data-d') : sel, t); });
+    if (curTab !== 'offline') setInfo(arr.length ? arr.length + ' találat' + (libNext ? ' · görgess a többiért' : '') : '');
+    if (!arr.length) { L.innerHTML = '<div class="msg">' + (onlyMatch ? 'Nincs illő, már elemzett szám.' : curTab === 'offline' ? 'Még nincs letöltött szám. Keress, és nyomd meg a ⬇ gombot – a szám offline is elérhető lesz, BPM-mel és hangnemmel.' : 'Nincs találat.') + '</div>'; return; }
+    var frag = document.createDocumentFragment(), off = curTab === 'offline';
+    for (var i = start; i < arr.length; i++) {
+      var t = arr[i], m = meta(t), a = anOf(t), r = document.createElement('div'), rec = Offline.rec(m.id), db = dlBtn(m.id);
+      r.className = 'lr' + (m.album ? ' album' : ''); r.setAttribute('data-i', i); r.setAttribute('data-id', m.id);
+      var btns = '<button class="ib pv">▶</button>';
+      if (m.album) btns += '<button class="sb op">📂 Megnyitás</button>';
+      else {
+        if (!t.local) btns += off ? '' : '<button class="ib dl ' + db[1] + '">' + db[0] + '</button>';
+        if (rec && rec.exportable) btns += '<button class="ib ex" title="Mentés a telefonra">💾</button>';
+        if (off) btns += '<button class="ib rm" title="Törlés">🗑</button>';
+        btns += LET.map(function (l, d) { return '<button class="ld" data-d="' + d + '" style="color:' + COL[d] + '">' + l + '</button>'; }).join('');
+      }
+      r.innerHTML = (m.art ? '<img loading="lazy" src="' + esc(m.art) + '" onerror="this.style.visibility=\'hidden\'">' : '<div class="ph"></div>') +
+        '<span class="c1"><div><span class="dotw"></span>' + esc(m.title) + '</div><div class="a"><span class="src ' + m.src + '">' + (SRC_L[m.src] || '') + '</span>' + (rec ? '<span class="offm">⬇ </span>' : '') + esc(m.artist) + (m.genre ? ' · ' + esc(m.genre) : '') + (rec && rec.size ? ' · ' + (rec.size / 1048576).toFixed(1) + ' MB' : '') + '</div></span>' +
+        '<span class="c2">' + (a && a.bpm ? (a.bpm % 1 ? a.bpm.toFixed(1) : a.bpm) : '') + '</span><span class="c3' + (a && a.est ? ' est' : '') + '">' + (a && a.camelot ? a.camelot + ' ' + (a.key || '') : '') + '</span><span class="c4">' + (m.dur ? fmt(m.dur) : '') + '</span>' + btns;
       frag.appendChild(r);
-    })(arr[i], i);
-    L.appendChild(frag); renderLibMarks();
+    }
+    L.appendChild(frag); renderLibMarks(); markPreview();
   }
+  L.addEventListener('click', function (e) {
+    var r = e.target.closest('.lr'); if (!r) { var bk = e.target.closest('.lback'); if (bk) closeAlbum(); return; }
+    var t = libItems[+r.getAttribute('data-i')]; if (!t) return;
+    var b = e.target.closest('button'), m = meta(t);
+    if (b && b.classList.contains('pv')) { preview(t); return; }
+    if (b && b.classList.contains('dl')) { queueDl(t); return; }
+    if (b && b.classList.contains('ex')) { exportOne(m.id, b); return; }
+    if (b && b.classList.contains('rm')) { removeOffline(m.id, b); return; }
+    if (m.album) { openAlbum(t); return; }
+    loadTrack(b && b.classList.contains('ld') ? +b.getAttribute('data-d') : sel, t);
+  });
   function renderLibMarks() {
     var rc = refCam();
     $$('#libList .lr').forEach(function (r) {
       var t = libItems[+r.getAttribute('data-i')]; if (!t) return;
-      var a = analyzed[meta(t).id], ok = rc && a && E.compat(a.camelot, rc);
+      var a = anOf(t), ok = rc && a && a.camelot && E.compat(a.camelot, rc);
       r.querySelector('.dotw').innerHTML = ok ? '<span class="dot"></span>' : ''; r.querySelector('.c3').classList.toggle('ok', !!ok);
       r.classList.toggle('loaded', DK.some(function (D) { return D.meta && D.meta.id === meta(t).id; }));
     });
   }
   function startList(loader, label) {
     libLoader = loader; libNext = null; renderLib(null, label || 'Betöltés…');
-    loader(null).then(function (r) { if (libLoader !== loader) return; libNext = r.next; renderLib(r.items); }).catch(function (e) { renderLib(null, 'Hiba: ' + e.message + ' – ellenőrizd az internetet.'); });
+    loader(null).then(function (r) {
+      if (libLoader !== loader) return; libNext = r.next; renderLib(r.items);
+      if (r.errs && r.errs.length) toast('Nem elérhető: ' + r.errs.join(' · '), 3500);
+    }).catch(function (e) { if (libLoader === loader) renderLib(null, 'Hiba: ' + e.message + ' – ellenőrizd az internetet.'); });
   }
   var moreBusy = false;
-  $('#libList').addEventListener('scroll', function () {
-    var L = this; if (moreBusy || !libNext || !libLoader || L.scrollTop + L.clientHeight < L.scrollHeight - 400) return;
+  L.addEventListener('scroll', function () {
+    if (moreBusy || !libNext || !libLoader || L.scrollTop + L.clientHeight < L.scrollHeight - 400) return;
     moreBusy = true; var ld = libLoader;
     ld(libNext).then(function (r) { if (libLoader !== ld) return; libNext = r.next; renderLib(r.items, null, true); }).catch(function () {}).then(function () { moreBusy = false; });
   });
-  function doSearch() { var q = $('#q').value.trim(); if (!q) return; $('#q').blur(); setTab(''); startList(SC.lister('/search/tracks?q=' + encodeURIComponent(q) + '&limit=50'), 'Keresés: „' + q + '”…'); }
-  $('#qGo').onclick = doSearch;
+
+  /* --- sources, filters --- */
+  var srcOn = store('srcOn') || { sc: true, au: true, ia: false, ja: false };
+  var F = store('filters') || {}; ['dur', 'genre', 'bpmMin', 'bpmMax', 'sort'].forEach(function (k) { if (F[k] == null) F[k] = { dur: 'any', sort: 'relevant' }[k] || ''; });
+  function syncChips() { $$('#srcChips .chip').forEach(function (c) { c.classList.toggle('on', !!srcOn[c.getAttribute('data-src')]); }); }
+  $$('#srcChips .chip').forEach(function (c) {
+    c.addEventListener('click', function () {
+      var k = c.getAttribute('data-src');
+      if (k === 'ja' && !srcOn.ja && !Sources.hasJamendo()) { toast('Jamendo-hoz add meg az ingyenes client ID-t a ⚙ Beállításokban', 3500); return; }
+      srcOn[k] = !srcOn[k]; store('srcOn', srcOn); syncChips(); buzz();
+      if ($('#q').value.trim() && !curTab) doSearch();
+    });
+  });
+  function syncFilters() {
+    $('#fDur').value = F.dur; $('#fGenre').value = F.genre; $('#fBpmMin').value = F.bpmMin; $('#fBpmMax').value = F.bpmMax; $('#fSort').value = F.sort; $('#fDl').classList.toggle('on', !!F.dl);
+    var n = (F.dur !== 'any') + !!F.genre + !!(F.bpmMin || F.bpmMax) + (F.sort !== 'relevant') + !!F.dl; $('#filtBtn').textContent = '⚙ Szűrők' + (n ? ' (' + n + ')' : ''); $('#filtBtn').classList.toggle('on', !!n);
+  }
+  function readFilters() { F.dur = $('#fDur').value; F.genre = $('#fGenre').value.trim(); F.bpmMin = $('#fBpmMin').value; F.bpmMax = $('#fBpmMax').value; F.sort = $('#fSort').value; store('filters', F); syncFilters(); }
+  $('#genreList').innerHTML = Sources.GENRES.map(function (g) { return '<option value="' + esc(g) + '">'; }).join('');
+  $('#filtBtn').onclick = function () { $('#filters').hidden = !$('#filters').hidden; };
+  ['fDur', 'fSort'].forEach(function (id) { $('#' + id).addEventListener('change', function () { readFilters(); if ($('#q').value.trim() && !curTab) doSearch(); }); });
+  ['fGenre', 'fBpmMin', 'fBpmMax'].forEach(function (id) { $('#' + id).addEventListener('change', readFilters); $('#' + id).addEventListener('keydown', function (e) { if (e.keyCode === 13) { readFilters(); this.blur(); doSearch(); } }); });
+  $('#fDl').onclick = function () { F.dl = !F.dl; store('filters', F); syncFilters(); if ($('#q').value.trim() && !curTab) doSearch(); };
+  $('#fReset').onclick = function () { F = { dur: 'any', genre: '', bpmMin: '', bpmMax: '', sort: 'relevant', dl: false }; store('filters', F); syncFilters(); };
+  function opts() { return { sources: Object.keys(srcOn).filter(function (k) { return srcOn[k]; }), dur: F.dur, genre: F.genre, bpmMin: +F.bpmMin || 0, bpmMax: +F.bpmMax || 0, sort: F.sort, downloadable: !!F.dl }; }
+
+  /* --- search, suggestions, history, links --- */
+  var hist = store('qHist') || [];
+  function addHist(q) { hist = [q].concat(hist.filter(function (x) { return x !== q; })).slice(0, 15); store('qHist', hist); }
+  function doSearch(qv) {
+    var q = (qv != null ? qv : $('#q').value).trim(); if (!q) return; if (qv != null) $('#q').value = q;
+    hideSugg(); $('#q').blur(); addHist(q);
+    if (Sources.isLink(q)) { openLink(q); return; }
+    var o = opts(); if (!o.sources.length) { toast('Válassz legalább egy forrást'); return; }
+    setTab(''); albumBack = null;
+    startList(Sources.search(q, o), 'Keresés: „' + q + '” – ' + o.sources.map(function (n) { return Sources.NAMES[n]; }).join(', ') + '…');
+  }
+  function openLink(u) {
+    setTab(''); albumBack = null; libLoader = null; renderLib(null, 'Link feloldása…');
+    Sources.resolve(u).then(function (r) { if (r.lister) startList(r.lister, r.title); else { libNext = null; renderLib(r.items); setInfo(r.title + ' · ' + r.items.length + ' szám'); } })
+      .catch(function (e) { renderLib(null, 'Hiba: ' + e.message); });
+  }
+  $('#qGo').onclick = function () { doSearch(); };
+  var sugg = $('#sugg'), suggT = null, suggN = 0;
+  function hideSugg() { sugg.style.display = 'none'; clearTimeout(suggT); suggN++; }
+  function showSugg(list) {
+    if (!list.length || document.activeElement !== $('#q')) { sugg.style.display = 'none'; return; }
+    sugg.innerHTML = list.map(function (x) { return '<button class="' + (x.h ? 'h' : '') + '" data-q="' + esc(x.q) + '">' + esc(x.q) + '</button>'; }).join('');
+    sugg.style.display = 'block';
+  }
+  function updSugg() {
+    var q = $('#q').value.trim(), n = ++suggN, hl = hist.filter(function (h) { return !q || h.toLowerCase().indexOf(q.toLowerCase()) >= 0; }).slice(0, q ? 3 : 8).map(function (h) { return { q: h, h: 1 }; });
+    showSugg(hl);
+    if (q.length < 2 || Sources.isLink(q)) return;
+    clearTimeout(suggT); suggT = setTimeout(function () { Sources.suggest(q).then(function (s) { if (n !== suggN) return; showSugg(hl.concat(s.filter(function (x) { return !hl.some(function (h) { return h.q === x; }); }).map(function (x) { return { q: x }; })).slice(0, 10)); }); }, 220);
+  }
+  $('#q').addEventListener('input', updSugg); $('#q').addEventListener('focus', updSugg);
+  $('#q').addEventListener('blur', function () { setTimeout(function () { sugg.style.display = 'none'; }, 200); });
   $('#q').addEventListener('keydown', function (e) { if (e.keyCode === 13) doSearch(); });
+  sugg.addEventListener('pointerdown', function (e) { var b = e.target.closest('button'); if (b) { e.preventDefault(); doSearch(b.getAttribute('data-q')); } });
+  $('#pasteBtn').onclick = function () {
+    var fb = function () { $('#q').focus(); toast('Illeszd be a linket a keresőmezőbe (hosszan nyomva → Beillesztés), majd 🔍', 3500); };
+    try { navigator.clipboard.readText().then(function (t) { t = (t || '').trim(); if (!t) return fb(); $('#q').value = t; doSearch(); }, fb); } catch (e) { fb(); }
+  };
+
+  /* --- trend / charts --- */
+  var trG = '', trT = 'week';
+  function showTrend() {
+    setTab('trend');
+    $('#genreBar').innerHTML = ['week', 'month', 'year'].map(function (x) { return '<button class="chip tm' + (trT === x ? ' on' : '') + '" data-t="' + x + '">' + { week: 'Hét', month: 'Hónap', year: 'Év' }[x] + '</button>'; }).join('') + '<span class="gsep"></span>' +
+      [''].concat(Sources.GENRES).map(function (g) { return '<button class="chip' + (trG === g ? ' on' : '') + '" data-g="' + esc(g) + '">' + esc(g || 'Mind') + '</button>'; }).join('');
+    startList(Sources.trending(trG, trT, { dur: F.dur }), '🔥 Trend' + (trG ? ' – ' + trG : '') + '…');
+  }
+  $('#genreBar').addEventListener('click', function (e) { var b = e.target.closest('.chip'); if (!b) return; if (b.hasAttribute('data-t')) trT = b.getAttribute('data-t'); else trG = b.getAttribute('data-g'); showTrend(); });
+
+  /* --- tracks that suit the selected deck --- */
+  function showMatch() {
+    setTab('match'); var D = DK[sel], t = deckTrack[sel];
+    if (!D.an || !t) { renderLib(null, 'Tölts be egy számot a kiválasztott (' + LET[sel] + ') deckre – ehhez keresek hozzáillő, hasonló tempójú és hangnemű számokat.'); return; }
+    if (t.local) { renderLib(null, 'Saját fájlhoz nem tudok online ajánlást adni. Tipp: „Csak illők” + Rendezés a Letöltve fülön.'); return; }
+    if (sortMode !== 3) { sortMode = 3; $('#sortBtn').textContent = 'Rendezés: illő'; }
+    startList(Sources.related(t, D.an), '🎯 Illő számok ehhez: ' + D.meta.title + ' (' + D.an.bpm + ' BPM · ' + D.camelotNow() + ')…');
+  }
+
+  /* --- SoundCloud likes / profile --- */
   var DEFAULT_PROFILE = 'https://on.soundcloud.com/IksJix2hoZMxvHOaxx';
   function getUser() { var u = store('user'); if (u) return Promise.resolve(u); return SC.resolveProfile(DEFAULT_PROFILE).then(function (us) { var x = { id: us.id, name: us.username, permalink: us.permalink }; store('user', x); return x; }); }
   function showLikes() { setTab('likes'); renderLib(null, 'Kedvelt számok betöltése…'); getUser().then(function (u) { startList(SC.lister('/users/' + u.id + '/track_likes?limit=50', SC.likeTrack), u.name + ' kedvelt számai…'); }).catch(function () { showProfile('Az alapértelmezett profilt nem sikerült megnyitni. Add meg a felhasználóneved.'); }); }
   function showProfile(msg) {
-    setTab('profile'); var u = store('user'); libItems = []; libLoader = null;
-    $('#libList').innerHTML = '<div class="msg">' + esc(msg || ('Jelenlegi profil: ' + (u ? u.name : 'nincs'))) + '</div><div style="display:flex;padding:0 16px"><input class="txt" id="pIn" placeholder="felhasználónév vagy profil link"><button class="sb pri" id="pSave">Mentés</button></div>';
+    setTab('profile'); var u = store('user'); libItems = []; libLoader = null; setInfo('');
+    L.innerHTML = '<div class="msg">' + esc(msg || ('SoundCloud profil (a ♥ kedveltekhez): ' + (u ? u.name : 'nincs'))) + '</div><div style="display:flex;padding:0 16px"><input class="txt" id="pIn" placeholder="felhasználónév vagy profil link"><button class="sb pri" id="pSave">Mentés</button></div>';
     var save = function () { var v = $('#pIn').value.trim(); if (!v) return; renderLib(null, 'Profil keresése…'); SC.resolveProfile(v).then(function (us) { store('user', { id: us.id, name: us.username, permalink: us.permalink }); toast('Profil: ' + us.username); showLikes(); }).catch(function (e) { showProfile('Hiba: ' + e.message); }); };
     $('#pSave').onclick = save; $('#pIn').addEventListener('keydown', function (e) { if (e.keyCode === 13) save(); });
   }
@@ -455,28 +590,141 @@ var UI = (function () {
     var arr = Object.keys(analyzed).map(function (k) { return analyzed[k]; }).filter(function (a) { return a.sc; }).sort(function (a, b) { return b.ts - a.ts; });
     if (!arr.length) renderLib(null, 'Még nincs elemzett szám.'); else renderLib(arr.map(function (a) { return a.sc; }));
   }
-  $$('#lib [data-tab]').forEach(function (b) { b.addEventListener('click', function () { var t = b.getAttribute('data-tab'); if (t === 'likes') showLikes(); else if (t === 'analyzed') showAnalyzed(); else showProfile(); }); });
+
+  /* --- albums (archive.org) --- */
+  function openAlbum(t) {
+    var back = { raw: libRaw, loader: libLoader, next: libNext, tab: curTab, top: L.scrollTop };
+    libLoader = null; libNext = null; renderLib(null, '📂 ' + t.title + ' megnyitása…');
+    Sources.album(t.ident).then(function (r) {
+      albumBack = back; renderLib(r.items); setInfo('📂 ' + r.title + ' · ' + r.items.length + ' szám');
+      var bk = document.createElement('div'); bk.className = 'lback'; bk.textContent = '◀ Vissza · 📂 ' + r.title; L.insertBefore(bk, L.firstChild);
+    }).catch(function (e) { albumBack = back; renderLib(null, 'Hiba: ' + e.message); });
+  }
+  function closeAlbum() { var b = albumBack; if (!b) return; albumBack = null; libLoader = b.loader; libNext = b.next; renderLib(b.raw); L.scrollTop = b.top; }
+
+  /* --- downloads & offline library --- */
+  function queueDl(t) {
+    var r = DL.add(t, { analyze: true });
+    if (r === 'have') { toast('Már letöltve – a ⬇ Letöltve fülön találod'); return; }
+    if (r === 'album') { openAlbum(t); return; }
+    if (r === 'queued') { toast('Már a sorban van'); return; }
+    buzz(); updDlMarks();
+  }
+  function updDlMarks() {
+    var n = DL.busy(); $('#dlBadge').textContent = n ? String(n) : '';
+    $$('#libList .lr').forEach(function (r) { var b = r.querySelector('.dl'); if (!b) return; var s = dlBtn(r.getAttribute('data-id')); if (b.textContent !== s[0]) { b.textContent = s[0]; b.className = 'ib dl ' + s[1]; } });
+    if (curTab === 'offline') renderQueue();
+  }
+  var lastDone = 0;
+  DL.sub(function () {
+    updDlMarks();
+    var done = DL.jobs().filter(function (j) { return j.state === 'done'; }).length;
+    if (done !== lastDone) { lastDone = done; if (curTab === 'offline') showOffline(true); else if (isOpen('lib')) renderLib(); }
+  });
+  function renderQueue() {
+    var js = DL.jobs(); if (!js.length) { dlq.innerHTML = ''; return; }
+    var ST = { wait: 'várakozik', dl: 'letöltés', ana: 'elemzés…', done: 'kész ✓', err: 'hiba', cancel: 'megszakítva' };
+    dlq.innerHTML = js.map(function (j) {
+      return '<div class="q" data-id="' + esc(j.id) + '"><span class="n">' + esc(j.title) + ' <i>' + esc(j.artist) + '</i></span><div class="bar"><div style="width:' + Math.round((j.state === 'done' ? 1 : j.p) * 100) + '%"></div></div><span class="st">' + (j.state === 'dl' ? Math.round(j.p * 100) + '%' : ST[j.state]) + (j.err ? ': ' + esc(j.err) : '') + '</span>' +
+        (j.state === 'err' || j.state === 'cancel' ? '<button class="ib qr">↻</button>' : j.state === 'done' ? '' : '<button class="ib qc">✕</button>') + '</div>';
+    }).join('') + (js.some(function (j) { return j.state === 'done' || j.state === 'err' || j.state === 'cancel'; }) ? '<button class="sb qclr">Befejezettek elrejtése</button>' : '');
+  }
+  dlq.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('qclr')) { DL.clearDone(); return; }
+    var id = b.parentNode.getAttribute('data-id'); if (b.classList.contains('qc')) DL.cancel(id); else if (b.classList.contains('qr')) DL.retry(id);
+  });
+  function showOffline(keep) {
+    var top = L.scrollTop; setTab('offline'); libLoader = null; libNext = null; renderQueue();
+    var list = Offline.list(); renderLib(list.map(function (r) { return r.t; }));
+    setInfo(list.length + ' szám · ' + (Offline.bytes() / 1048576).toFixed(0) + ' MB · offline is működik');
+    if (keep) L.scrollTop = top;
+  }
+  function exportOne(id, b) {
+    var o = b.textContent; b.textContent = '0%';
+    DL.exportTrack(id, function (p) { b.textContent = Math.round(p * 100) + '%'; }).then(function (where) { toast('💾 Mentve: ' + where, 4000); }).catch(function (e) { toast(e.message, 4500); }).then(function () { b.textContent = o; });
+  }
+  function removeOffline(id, b) {
+    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = '?'; setTimeout(function () { b.classList.remove('sure'); b.textContent = '🗑'; }, 2500); toast('Koppints újra a törléshez', 1500); return; }
+    Offline.del(id).then(function () { showOffline(true); });
+  }
+  $('#dlAllBtn').onclick = function () {
+    var n = 0; libItems.forEach(function (t) { if (DL.add(t, { analyze: true }) === 'ok') n++; });
+    toast(n ? '⬇ ' + n + ' szám a letöltési sorba' : 'Nincs új letölthető szám a listában'); updDlMarks();
+  };
+
+  /* --- preview (pre-listening without loading a deck) --- */
+  var pv = $('#prev'), pvId = null, pvUrl = null, pvWarn = false;
+  function markPreview() { $$('#libList .lr').forEach(function (r) { var b = r.querySelector('.pv'); if (b) { var on = r.getAttribute('data-id') === pvId; b.classList.toggle('on', on); b.textContent = on ? '■' : '▶'; } }); }
+  function stopPrev() {
+    if (!pv) return; try { pv.pause(); } catch (e) {} pv.removeAttribute('src'); try { pv.load(); } catch (e) {}
+    if (pvUrl) { URL.revokeObjectURL(pvUrl); pvUrl = null; } pvId = null; $('#prevBar').classList.remove('show'); markPreview();
+  }
+  function preview(t) {
+    var m = meta(t); if (m.album) { openAlbum(t); return; }
+    if (pvId === m.id) { stopPrev(); return; }
+    stopPrev(); pvId = m.id; markPreview(); $('#prevT').textContent = '▶ ' + m.title + ' – betöltés…'; $('#prevBar').classList.add('show');
+    if (!pvWarn && DK.some(function (D) { return D.playing; })) { pvWarn = true; toast('Az előhallgatás a fő kimeneten szól – óvatosan élő mix közben!', 3500); }
+    var p = Offline.has(m.id) ? Offline.getData(m.id).then(function (ab) { return (pvUrl = URL.createObjectURL(new Blob([ab], { type: Offline.rec(m.id).mime }))); })
+      : t.local ? Promise.resolve(pvUrl = URL.createObjectURL(t.file)) : Sources.previewUrl(t);
+    p.then(function (u) {
+      if (pvId !== m.id) return; if (!u) throw new Error('nincs');
+      pv.src = u; pv.volume = 0.9;
+      pv.onloadedmetadata = function () { if (isFinite(pv.duration) && pv.duration > 90) pv.currentTime = pv.duration * 0.33; };
+      return pv.play().then(function () { $('#prevT').textContent = '▶ ' + m.title; });
+    }).catch(function () { if (pvId === m.id) { toast('Ehhez a számhoz nincs előhallgatás – töltsd be egy deckre'); stopPrev(); } });
+  }
+  pv.addEventListener('timeupdate', function () { if (pv.duration) $('#prevPos div').style.width = (pv.currentTime / pv.duration * 100) + '%'; });
+  pv.addEventListener('ended', stopPrev);
+  $('#prevPos').addEventListener('pointerdown', function (e) { var r = this.getBoundingClientRect(); if (pv.duration && isFinite(pv.duration)) pv.currentTime = (e.clientX - r.left) / r.width * pv.duration; });
+  $('#prevStop').onclick = stopPrev;
+
+  $$('#lib [data-tab]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var t = b.getAttribute('data-tab'); buzz();
+      if (t === 'likes') showLikes(); else if (t === 'analyzed') showAnalyzed(); else if (t === 'trend') showTrend(); else if (t === 'match') showMatch(); else if (t === 'offline') showOffline(); else showProfile();
+    });
+  });
   $('#fileBtn').onclick = function () { $('#file').click(); };
   $('#file').addEventListener('change', function () { var f = [].slice.call(this.files || []); if (!f.length) return; setTab(''); libLoader = null; libNext = null; renderLib(f.map(function (x) { return { local: true, file: x, id: 'f:' + x.name + ':' + x.size, title: x.name.replace(/\.[^.]+$/, '') }; })); this.value = ''; });
-  $('#sortBtn').onclick = function () { sortMode = (sortMode + 1) % 3; this.textContent = 'Rendezés: ' + ['alap', 'BPM', 'hangnem'][sortMode]; renderLib(); };
+  $('#sortBtn').onclick = function () { sortMode = (sortMode + 1) % 4; if (sortMode === 3 && !DK[sel].an) sortMode = 0; this.textContent = 'Rendezés: ' + ['alap', 'BPM', 'hangnem', 'illő'][sortMode]; renderLib(); };
   $('#matchBtn').onclick = function () { onlyMatch = !onlyMatch; this.classList.toggle('on', onlyMatch); if (onlyMatch && !refCam()) toast('A kiválasztott decken nincs elemzett szám'); renderLib(); };
   var anaRun = null;
   $('#anaBtn').onclick = function () {
     var btnEl = this;
-    if (anaRun) { anaRun.stop = true; anaRun = null; btnEl.textContent = '⚡ Lista elemzése'; return; }
-    var q = libRaw.filter(function (t) { return !analyzed[meta(t).id]; }); if (!q.length) { toast('Minden szám elemezve'); return; }
+    if (anaRun) { anaRun.stop = true; anaRun = null; btnEl.textContent = '⚡ Elemzés'; return; }
+    var q = libRaw.filter(function (t) { var m = meta(t); return !m.album && !analyzed[m.id]; }); if (!q.length) { toast('Minden szám elemezve'); return; }
     var run = { stop: false }, i = 0; anaRun = run; toast('Háttérelemzés: ' + q.length + ' szám');
     (function next() {
-      if (run.stop) return; if (i >= q.length) { anaRun = null; btnEl.textContent = '⚡ Lista elemzése'; toast('Elemzés kész'); return; }
-      var t = q[i++], id = meta(t).id; btnEl.textContent = '■ ' + i + '/' + q.length;
-      (t.local ? readFile(t.file) : SC.download(t).then(function (r) { return r.data; })).then(function (ab) { return E.decode(ab); }).then(function (buf) { return Analysis.analyze(buf); })
-        .then(function (an) { analyzed[id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: t.full_duration } }; store('analyzed', analyzed); renderLib(); })
+      if (run.stop) return; if (i >= q.length) { anaRun = null; btnEl.textContent = '⚡ Elemzés'; toast('Elemzés kész'); return; }
+      var t = q[i++]; btnEl.textContent = '■ ' + i + '/' + q.length;
+      getAudio(t).then(function (x) { return E.decode(x.data); }).then(function (buf) { return Analysis.analyze(buf).then(function (an) { remember(t, an, buf.duration); var id = meta(t).id; if (Offline.has(id)) Offline.update(id, { an: { bpm: an.bpm, key: an.key, camelot: an.camelot } }); renderLib(); }); })
         .catch(function () {}).then(function () { setTimeout(next, 250); });
     })();
   };
   function browse(dir) { if (!isOpen('lib')) openSheet('lib'); var rows = $$('#libList .lr'); if (!rows.length) return; browse.i = clamp((browse.i == null ? -1 : browse.i) + dir, 0, rows.length - 1); rows.forEach(function (r, i) { r.style.outline = i === browse.i ? '2px solid #00c3ff' : ''; }); rows[browse.i].scrollIntoView({ block: 'nearest' }); }
   function loadFocused(d) { var rows = $$('#libList .lr'), r = rows[browse.i || 0]; if (r) loadTrack(d, libItems[+r.getAttribute('data-i')]); }
   function readFile(f) { return new Promise(function (res, rej) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { rej(new Error('Fájl olvasási hiba')); }; fr.readAsArrayBuffer(f); }); }
+  /* audio bytes for a track: own file > offline library > network */
+  function getAudio(t, onP, onPartial) {
+    var id = meta(t).id;
+    if (t.local) return readFile(t.file).then(function (ab) { return { data: ab, offline: true }; });
+    if (Offline.has(id)) return Offline.getData(id).then(function (ab) { if (onP) onP(1); return { data: ab, offline: true, snip: Offline.rec(id).snip }; });
+    return Sources.download(t, onP, onPartial);
+  }
+
+  /* --- settings: downloads --- */
+  $('#jaKey').value = store('jamendoId') || '';
+  $('#jaSave').onclick = function () { store('jamendoId', $('#jaKey').value.trim()); toast($('#jaKey').value.trim() ? 'Jamendo bekapcsolva' : 'Jamendo kikapcsolva'); if (!$('#jaKey').value.trim()) { srcOn.ja = false; store('srcOn', srcOn); } syncChips(); };
+  function updStor() {
+    Offline.estimate().then(function (e) { $('#storInfo').textContent = Offline.list().length + ' szám · ' + (Offline.bytes() / 1048576).toFixed(0) + ' MB' + (e && e.quota ? ' (szabad: ~' + ((e.quota - (e.usage || 0)) / 1073741824).toFixed(1) + ' GB)' : ''); });
+  }
+  $('#offClear').onclick = function () {
+    var b = this; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Biztos? Koppints újra'; setTimeout(function () { b.classList.remove('sure'); b.textContent = 'Összes törlése'; }, 3000); return; }
+    Promise.all(Offline.list().map(function (r) { return Offline.del(r.id); })).then(function () { updStor(); toast('Offline könyvtár törölve'); b.classList.remove('sure'); b.textContent = 'Összes törlése'; });
+  };
+  syncChips(); syncFilters();
+  Offline.ready.then(function () { if (isOpen('lib')) renderLibMarks(); });
 
   /* ---------- per-track memory ---------- */
   var mem = store('mem') || {}, memSig = ['', '', '', ''];
@@ -495,9 +743,15 @@ var UI = (function () {
     E.resume(); buzz();
     if (side.indexOf(d) < 0) { side[d % 2] = d; applySides(); }
     closeSheets(); selectDeck(d);
-    loading[d] = true; prog[d] = 0; var m = meta(t), r = R[d];
-    r.tt.textContent = m.title; stat[d] = 'Letöltés…';
-    var p = t.local ? readFile(t.file) : SC.download(t, function (f) { prog[d] = f * 0.7; stat[d] = 'Letöltés ' + Math.round(f * 100) + '%'; }).then(function (x) { if (x.snip) toast('Csak 30 mp-es előnézet (Go+ szám)', 4000); return x.data; });
+    loading[d] = true; prog[d] = 0; var m = meta(t), r = R[d], keep = null;
+    if (m.album) { loading[d] = false; openSheet('lib'); openAlbum(t); return; }
+    deckTrack[d] = t; stopPrev();
+    r.tt.textContent = m.title; stat[d] = Offline.has(m.id) ? 'Offline betöltés…' : 'Letöltés…';
+    var p = getAudio(t, function (f) { prog[d] = f * 0.7; stat[d] = 'Letöltés ' + Math.round(f * 100) + '%'; }).then(function (x) {
+      if (x.snip) toast('Csak 30 mp-es előnézet (Go+ szám)', 4000);
+      if (!x.offline && S.autoOff === '1') keep = { data: x.data.slice(0), mime: x.mime, snip: x.snip, track: x.track };
+      return x.data;
+    });
     p.then(function (ab) { stat[d] = 'Dekódolás…'; prog[d] = 0.75; return E.decode(ab); })
       .then(function (buf) {
         var c = cache[m.id]; if (c && Math.abs(c.dur - buf.duration) < 1) return [buf, c];
@@ -510,8 +764,8 @@ var UI = (function () {
         m.dur = buf.duration; D.load(buf, m, an); D.keyLock = S.mt === '1'; D.applyShift(); restoreMem(D);
         if (S.ag === '1' && an.loud != null) D.setVal('trim', clamp(-10 - an.loud, -12, 12) / 12);
         prerenderOverview(d); Wave.prewarm(an, S.theme, Wave.ZOOMS[S.zoomI], D.pos()); invalidate();
-        analyzed[m.id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: m.dur * 1000 } };
-        store('analyzed', analyzed);
+        remember(t, an, m.dur);
+        if (keep) { DL.keep(t, keep, { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud }, m.dur); keep = null; }
         stat[d] = ''; r.tt.textContent = m.title; r.ta.textContent = m.artist; renderLibMarks();
         if (!E.masterDeck()) E.electMaster();
         toast(LET[d] + ': ' + an.bpm + ' BPM · ' + an.camelot);
@@ -523,6 +777,7 @@ var UI = (function () {
   /* ---------- Android back button ---------- */
   window.onAndroidBack = function () {
     if (window.MIDI && MIDI.learning) { MIDI.toggleLearn(); return true; }
+    if (albumBack && isOpen('lib')) { closeAlbum(); return true; }
     var open = $$('.sheet.show'); if (open.length) { closeSheets(); return true; }
     if (DK.some(function (D) { return D.playing; })) { toast('Kilépéshez előbb állítsd le a lejátszást'); return true; }
     return false;
@@ -532,9 +787,9 @@ var UI = (function () {
 
   /* ---------- init ---------- */
   collect(); applySides(); selectDeck(0); resize(); requestAnimationFrame(refresh);
-  renderLib(null, 'Keress a SoundCloudon, nyisd meg a kedvelt számaidat (♥), vagy válassz saját zenét (📁).');
+  renderLib(null, 'Keress egyszerre a SoundCloudon, Audiuson, Archive.org-on és Jamendón, nézd meg a 🔥 Trendet, illessz be linket 📋, vagy válassz saját zenét (📁). A ⬇ gombbal offline könyvtárba töltheted a számokat.');
   SC.ensureCid().catch(function () {});
   setTimeout(function () { if (!store('seenHelp_m')) { store('seenHelp_m', 1); openSheet('help'); } }, 500);
 
-  return { C: C, toast: toast, shift: shift, sel: function () { return sel; }, loadTrack: loadTrack, midiStatus: function (t, ok) { var s = $('#midiSt'); s.textContent = t; s.style.color = ok ? '#3e3' : ''; } };
+  return { C: C, toast: toast, shift: shift, sel: function () { return sel; }, loadTrack: loadTrack, remember: remember, midiStatus: function (t, ok) { var s = $('#midiSt'); s.textContent = t; s.style.color = ok ? '#3e3' : ''; } };
 })();

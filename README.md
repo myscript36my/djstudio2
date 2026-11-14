@@ -1,8 +1,29 @@
-# DJ Studio 2.0 – Android
+# DJ Studio 3.0 – Android
 
 Érintőképernyős DJ alkalmazás telefonra és tabletre: 4 deck, jog wheel, SYNC, hot cue, loop,
 19 Beat FX, 6 Color FX, Master Tempo, beatgrid szerkesztő, SoundCloud-keresés, saját zenék,
 felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
+
+## Zenekereső és letöltő (3.0)
+
+- **Egyszerre több forrásban keres:** SoundCloud, Audius, Archive.org, Jamendo (ez utóbbihoz ingyenes
+  client ID kell: devportal.jamendo.com → ⚙ Beállítások). A források a kereső alatti gombokkal kapcsolhatók.
+- **Javaslatok és előzmények** gépelés közben.
+- **Szűrők:** hossz (szám / mix), műfaj, BPM-tartomány, sorrend (relevancia / népszerű / legújabb), csak letölthető.
+- **Link beillesztése** (📋 vagy a keresőbe): SoundCloud szám / lejátszási lista / profil, Audius, archive.org, közvetlen hangfájl.
+- **🔥 Trend:** heti / havi / éves toplisták műfajonként (Audius + SoundCloud).
+- **🎯 Illő:** a kiválasztott deck számához illő tempójú és hangnemű ajánlások, „illő” rendezéssel.
+- **▶ Előhallgatás** a lista sorából, deck betöltése nélkül.
+- **⬇ Letöltéskezelő:** párhuzamos sor, százalékos haladás, megszakítás, újrapróbálás, „⬇ Mind” az egész listára.
+  Letöltés után automatikus BPM- és hangnemelemzés.
+- **Offline könyvtár** (⬇ Letöltve fül): a letöltött számok internet nélkül, azonnal betölthetők.
+  Opcionálisan minden deckre betöltött szám automatikusan elmenthető.
+- **💾 Mentés a telefonra** (Zene/DJ Studio mappa) ID3-címkékkel: cím, előadó, műfaj, BPM, hangnem (TKEY),
+  Camelot és borító – Rekordbox/Serato is felismeri. A fájlnévbe is beírható a BPM és a hangnem.
+
+**Jogi megjegyzés:** fájlként csak olyan szám menthető, amelynek a letöltését a szerző engedélyezte
+(Audius „downloadable”, SoundCloud letöltés gomb, Jamendo, Archive.org, saját link). Minden más szám
+csak az appon belül, offline gyorsítótárként érhető el – ugyanúgy, mint a streamingszolgáltatásoknál.
 
 ## APK készítése GitHubon (nem kell semmit telepíteni)
 
