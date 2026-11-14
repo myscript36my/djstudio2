@@ -99,10 +99,11 @@ public class MainActivity extends Activity {
     /** Methods callable from JavaScript as window.AndroidBridge.* */
     private class Bridge {
         private OutputStream out;
+        private Uri pending;
         private String where = "";
 
         @JavascriptInterface
-        public String version() { return "2.0"; }
+        public String version() { return "3.0"; }
 
         @JavascriptInterface
         public void beginFile(String name) {
@@ -116,6 +117,34 @@ public class MainActivity extends Activity {
                     Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                     out = uri == null ? null : getContentResolver().openOutputStream(uri);
                     where = "Letöltések/DJ Studio/" + name;
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_MUSIC);
+                    if (dir != null && !dir.exists()) dir.mkdirs();
+                    File f = new File(dir, name);
+                    out = new FileOutputStream(f);
+                    where = f.getAbsolutePath();
+                }
+            } catch (Exception e) {
+                out = null;
+                where = "hiba: " + e.getMessage();
+            }
+        }
+
+        /** Save an audio file (downloaded track) into Music/DJ Studio so music apps and DJ software see it. */
+        @JavascriptInterface
+        public void beginAudio(String name, String mime) {
+            closeQuietly();
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Audio.Media.DISPLAY_NAME, name);
+                    v.put(MediaStore.Audio.Media.MIME_TYPE, mime == null || mime.isEmpty() ? "audio/mpeg" : mime);
+                    v.put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/DJ Studio");
+                    v.put(MediaStore.Audio.Media.IS_PENDING, 1);
+                    Uri uri = getContentResolver().insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, v);
+                    out = uri == null ? null : getContentResolver().openOutputStream(uri);
+                    pending = uri;
+                    where = out == null ? "hiba: nem sikerült létrehozni a fájlt" : "Zene/DJ Studio/" + name;
                 } else {
                     File dir = getExternalFilesDir(Environment.DIRECTORY_MUSIC);
                     if (dir != null && !dir.exists()) dir.mkdirs();
@@ -151,6 +180,14 @@ public class MainActivity extends Activity {
                 try { out.flush(); out.close(); } catch (Exception ignored) { }
                 out = null;
             }
+            if (pending != null && Build.VERSION.SDK_INT >= 29) {
+                try {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Audio.Media.IS_PENDING, 0);
+                    getContentResolver().update(pending, v, null, null);
+                } catch (Exception ignored) { }
+            }
+            pending = null;
         }
     }
 
