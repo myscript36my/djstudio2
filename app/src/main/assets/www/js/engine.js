@@ -174,7 +174,7 @@ var Engine = (function () {
 
   D.load = function (buf, meta, an) {
     this.endSpecial(true); this.stopSrc(); this.playing = false;
-    this.buf = buf; this.meta = meta; this.an = an;
+    this.buf = buf; this.meta = meta; this.an = an; this.kickOfs = 0;
     this.startPos = an ? Math.max(0, an.grid0) : 0; this.cue = this.startPos;
     this.hot = [null, null, null, null, null, null, null, null];
     this.loop = null; this.loopOn = false; this.loopInPos = null; this.corr = 0; this.bend = 0; this.keyShift = 0;
@@ -349,7 +349,7 @@ var Engine = (function () {
     this.updateRate();
     if (phase !== false && this.playing && m.playing) this.alignPhase(m);
   };
-  D.phase = function () { if (!this.an) return 0; var x = (this.pos() - this.an.grid0) / this.beatLen(); return x - Math.floor(x); };
+  D.phase = function () { if (!this.an) return 0; var x = (this.pos() - this.an.grid0 - (this.kickOfs || 0)) / this.beatLen(); return x - Math.floor(x); };
   D.beatInBar = function () { if (!this.an) return -1; var x = Math.floor((this.pos() - this.an.grid0) / this.beatLen() + 0.0001); return ((x % 4) + 4) % 4; };
   D.phaseDelta = function (m) { var d = m.phase() - this.phase(); if (d > 0.5) d -= 1; if (d < -0.5) d += 1; return d; };
   D.alignPhase = function (m) { var d = this.phaseDelta(m); if (Math.abs(d) > 0.004) this.seek(this.pos() + d * this.beatLen()); };

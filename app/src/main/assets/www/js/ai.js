@@ -52,6 +52,7 @@ var AI = (function () {
     var res = candidates().filter(function (t) { var id = U.meta(t).id; return !loaded[id] && !bad[id]; }).map(function (t) {
       var id = U.meta(t).id, a = A[id], sc = ref ? score(ref, a) : { s: a ? 0.5 : 0.2, why: [] };
       if (hist[id]) { sc.s -= 0.45; sc.why.push('már szólt'); }
+      var ge = window.GridLib && GridLib.get(id); if (ge && ge.grade === 'unverifiable') { sc.s -= 0.12; sc.why.push('⚠ bizonytalan ritmus'); }
       return { t: t, id: id, a: a, s: sc.s, why: sc.why };
     });
     res.sort(function (x, y) { return y.s - x.s; });
@@ -71,7 +72,7 @@ var AI = (function () {
   };
   function style() { return STYLES[S.style] || STYLES.classic; }
   function mixBeats() { return S.beats === 'auto' || !S.beats ? style().beats : S.beats; }
-  var AM = { on: false, phase: 'idle', cur: null, nx: null, nextId: null, p: 0, cb0: 0, from: -1, to: 1, force: false, lastMsg: '', glide: null };
+  var AM = { on: false, kaT: 0, phase: 'idle', cur: null, nx: null, nextId: null, p: 0, cb0: 0, from: -1, to: 1, force: false, lastMsg: '', glide: null };
   function status(t) { AM.lastMsg = t; var el = $('#amStat'); if (el) el.textContent = t; }
   function playingDeck() {
     var m = E.masterDeck(); if (m && m.playing && m.an) return m;
@@ -111,6 +112,34 @@ var AI = (function () {
       AM.phase = 'ready'; status('Kész: ' + U.meta(r.t).title + ' → ' + LET[nx.i] + ' deck');
     });
   }
+  /* ---- runtime grid verification: every track the automix touches is measured against its drums ----
+   * verifyDeck: whole-track check (offset, spread, drift → corrected BPM / grid), once per track + grid.
+   * kickAlign:  while two tracks play together, the local kick position of each (around the playhead)
+   *             is fed into the sync, so it lines up kick on kick even where a track wanders off its grid. */
+  var ver = {}, gridMsg = ['', '', '', ''];
+  function gridStatus() {
+    var el = $('#amGrid'); if (!el) return;
+    var t = U.side().map(function (d) { return gridMsg[d]; }).filter(Boolean).join('  ·  ');
+    if (AM.phase === 'mixing' && AM.cur && AM.nx && AM.cur.an && AM.nx.an) {
+      var res = AM.nx.phaseDelta(AM.cur) * AM.cur.beatLen() * 1000;
+      t += (t ? '  ·  ' : '') + 'kick-illesztés most: ' + (res >= 0 ? '+' : '') + res.toFixed(1) + ' ms (helyi korrekció ' + LET[AM.cur.i] + ' ' + ((AM.cur.kickOfs || 0) * 1000).toFixed(1) + ' / ' + LET[AM.nx.i] + ' ' + ((AM.nx.kickOfs || 0) * 1000).toFixed(1) + ' ms)';
+    }
+    if (el._t !== t) { el._t = t; el.textContent = t || 'A számok grid-ellenőrzése az Automix közben automatikus.'; }
+  }
+  function verifyDeck(D) {
+    if (!window.GridLib || !D || !D.an || !D.meta) return null;
+    var sig = D.an.bpm + '|' + D.an.grid0.toFixed(4); if (ver[D.meta.id] === sig) return null;
+    var r = GridLib.verify(D, { fix: true });
+    ver[D.meta.id] = D.an.bpm + '|' + D.an.grid0.toFixed(4);
+    if (r) { gridMsg[D.i] = r.msg; if (r.st === 'fixed') { AM.planT = null; U.toast('🤖 Grid ' + r.msg, 3500); } }
+    gridStatus(); return r;
+  }
+  function kickAlign(D, snap) {
+    if (!window.GridQ || !D.an) return;
+    var kc = Math.round((D.pos() - D.an.grid0) / D.beatLen()), l = GridQ.local(D.an, kc, 6, 18), tgt = l == null ? 0 : clamp(l, -0.03, 0.03);
+    D.kickOfs = snap ? tgt : (D.kickOfs || 0) + (tgt - (D.kickOfs || 0)) * 0.3;
+  }
+
   function startMix(cur, nx) {
     var beats = mixBeats(), st = style();
     // not enough track left for the full blend → shorten it to what fits (whole bars, at least 8 beats)
@@ -125,7 +154,8 @@ var AI = (function () {
     E.setMaster(cur); nx.sync = true;
     var bib = beatPos(cur); bib = ((bib % 4) + 4) % 4;
     nx.seek(Math.max(0, incomingStart(nx, beats) + bib * nx.beatLen()));
-    nx.play(); nx.doSync(true);
+    kickAlign(cur, true); kickAlign(nx, true); // line up on the drums actually playing, not only on the grids
+    nx.play(); nx.doSync(true); AM.kaT = 0;
     if (cur.meta) hist[cur.meta.id] = 1;
     AM.cur = cur; AM.nx = nx; AM.cb0 = beatPos(cur); AM.p = 0; AM.phase = 'mixing'; AM.force = false; AM.beats = beats; AM.echo = false; AM.glide = null;
     status(st.name + ': ' + LET[cur.i] + ' → ' + LET[nx.i] + ' (' + beats + ' ütem)');
@@ -139,6 +169,7 @@ var AI = (function () {
       if (style().glide && Math.abs(nx.pitch) > 0.002 && Math.abs(nx.pitch) < 0.08) AM.glide = { D: nx, from: nx.pitch, b0: beatPos(nx), len: 32 };
     }
     E.setXfader(AM.to);
+    if (cur) cur.kickOfs = 0; if (nx) nx.kickOfs = 0;
     AM.phase = 'idle'; AM.cur = AM.nx = null; AM.nextId = null; AM.planT = null;
     status('Szól: ' + (nx && nx.meta ? nx.meta.title : '–'));
     if (U.isOpen('aiSheet')) renderRec();
@@ -179,6 +210,7 @@ var AI = (function () {
       if (!nx.playing) { endMix(); return; }
       var p = cur.playing && cur.an ? (beatPos(cur) - AM.cb0) / AM.beats : 1;
       p = clamp(p, 0, 1); AM.p = p;
+      if (++AM.kaT % 8 === 0) { kickAlign(cur); kickAlign(nx); gridStatus(); } // ~2×/s
       shape(p);
       if (p >= 1) endMix();
       return;
@@ -190,6 +222,7 @@ var AI = (function () {
       else if (AM.phase !== 'loading') { var r = recommend(U.sel(), 1)[0]; if (r) { AM.phase = 'loading'; U.loadTrack(U.sel(), r.t).then(function () { AM.phase = 'idle'; }); status('Első szám betöltése…'); } else status('Nyiss meg zenéket (☰ Zenék), az Automix onnan válogat'); }
       return;
     }
+    verifyDeck(D); // the playing track: drums vs. grid, BPM drift
     var nx = partner(D), beats = mixBeats(), bl = D.beatLen(), rate = Math.max(0.05, D.rate());
     // plan the start once per outgoing track (re-planning every tick would keep pushing it forward)
     var pk = D.i + '|' + (D.meta && D.meta.id) + '|' + beats + '|' + S.style;
@@ -202,6 +235,7 @@ var AI = (function () {
     if (!nxReady && AM.phase !== 'loading' && nx.an && nx.meta && !nx.playing && !hist[nx.meta.id] && !U.isLoading(nx.i)) { AM.nextId = nx.meta.id; AM.phase = 'ready'; nxReady = true; }
     if (!nxReady && AM.phase === 'idle' && (until < 75 || AM.force)) { if (!nx.playing) prepare(D, nx); }
     if (nxReady) {
+      verifyDeck(nx); // the incoming track is checked (and corrected) before it is mixed in
       if (AM.force) {
         var bp = beatPos(D), inBar = ((bp % 4) + 4) % 4; if (inBar < 0.3 || inBar > 3.85) startMix(D, nx); // next downbeat
       } else if (D.pos() >= t0 - 0.03) startMix(D, nx); // planned phrase start
@@ -271,6 +305,7 @@ var AI = (function () {
     if (/\b(cue|elejere|elejerol|ugorj vissza)\b/.test(s)) { if (D.playing) D.pause(); D.seek(D.cue); return done(L + ' CUE'); }
     if (/(stop|allj|allitsd|megall|szunet|pause|elhallgat|alljon)/.test(s)) { if (D.playing || D.special) D.pause(); return done(L + ' megállítva'); }
     if (/(indit|indul|play|lejatsz|start|mehet|szolj|jatszd|kezd)/.test(s)) { if (!D.buf) return done('a ' + L + ' deck üres'); E.resume(); if (!D.playing) D.play(); return done(L + ' indul'); }
+    if (/grid|racs/.test(s)) { if (/(ellenoriz|javit|check)/.test(s)) { var vr = window.GridLib && GridLib.verify(D, { fix: true }); return done(vr ? vr.msg : 'nincs szám a ' + L + ' decken'); } if (window.GridLib) GridLib.open(); return done('grid-kezelő'); }
     if (/(elemz|analiz|spektrum)/.test(s)) { if (window.Analyzer) Analyzer.open(); return done('zene-analizátor'); }
     if (/(mester|master)/.test(s)) { if (D.an) E.setMaster(D); return done(L + ' MASTER'); }
     U.toast('🎤 Nem értettem: „' + raw + '” – próbáld: „B deck indul”, „ének ki”, „automix be”', 4000);
@@ -311,6 +346,7 @@ var AI = (function () {
     '<div class="aiBody">' +
     '<div class="srow"><span>Automix</span><div id="amOn"><button class="sb" data-v="1">Be</button><button class="sb" data-v="0">Ki</button></div><button class="sb pri" id="amNow">⇄ Átúsztatás most</button></div>' +
     '<div class="srow"><span></span><span id="amStat" class="hintl"></span></div>' +
+    '<div class="srow"><span>Grid-ellenőrzés</span><span id="amGrid" class="hintl aiDesc"></span><button class="sb" id="amGl" style="margin-left:8px">📐 Grid-kezelő</button></div>' +
     '<div class="srow"><span>Keverési stílus</span><div id="amStyle">' + Object.keys(STYLES).map(function (k) { return '<button class="sb" data-v="' + k + '">' + STYLES[k].name + '</button>'; }).join('') + '</div></div>' +
     '<div class="srow"><span></span><span id="amDesc" class="hintl aiDesc"></span></div>' +
     '<div class="srow"><span>Átmenet hossza</span><div id="amBeats"><button class="sb" data-v="auto">Stílus szerint</button>' + [8, 16, 32, 64].map(function (b) { return '<button class="sb" data-v="' + b + '">' + b + ' ütem</button>'; }).join('') + '</div></div>' +
@@ -324,6 +360,7 @@ var AI = (function () {
   $('#aiClose').onclick = function () { sheet.classList.remove('show'); };
   $('#aiVoice').onclick = listen;
   $('#amNow').onclick = mixNow;
+  $('#amGl').onclick = function () { if (window.GridLib) GridLib.open(); };
   function group(id, key, conv, after) {
     $$('#' + id + ' [data-v]').forEach(function (b) { b.addEventListener('click', function () { S[key] = conv(b.getAttribute('data-v')); save(); syncSheet(); if (after) after(); U.buzz(); }); });
   }
@@ -336,6 +373,7 @@ var AI = (function () {
     var ds = $('#amDesc'); if (ds) ds.textContent = style().desc; mark('amEq', S.eq); mark('amSrc', S.src);
     var vb = $('#aiVoice'); if (vb) { vb.textContent = V.busy ? '■ Figyelek…' : '🎤 Hangparancs'; vb.classList.toggle('on', V.busy); }
     status(AM.lastMsg || (AM.on ? 'Automix bekapcsolva' : 'Automix kikapcsolva'));
+    gridStatus();
   }
   function renderRec() {
     var d = U.sel(), D = DK[d], list = recommend(d, 10), box = $('#aiRec');
@@ -361,7 +399,7 @@ var AI = (function () {
   U.collect();
 
   return {
-    recommend: recommend, exec: exec, setStyle: setStyle, STYLES: STYLES, listen: listen, setAutomix: setAutomix, mixNow: mixNow, state: AM,
+    verifyDeck: verifyDeck, recommend: recommend, exec: exec, setStyle: setStyle, STYLES: STYLES, listen: listen, setAutomix: setAutomix, mixNow: mixNow, state: AM,
     onLoaded: function (d, t) { if (U.isOpen('aiSheet')) renderRec(); },
     // called from the native Android speech recogniser
     voice: function (kind, data) { if (kind === 'result') onResult(data); else if (kind === 'error') onError(data); else if (kind === 'ready') U.toast('🎤 Figyelek…', 2000); else if (kind === 'end') { V.busy = false; syncSheet(); } }

@@ -16,21 +16,22 @@ var GridEd = (function () {
   function locked() { var x = D(); return !!(x.meta && locks[x.meta.id]); }
   function snap() { var a = D().an; return { bpm: a.bpm, grid0: a.grid0 }; }
   function push() { undo.push(snap()); if (undo.length > 60) undo.shift(); }
-  function apply(bpm, g0, msg) {
+  function apply(bpm, g0, msg, st) {
     var x = D(); if (!x.an) return;
     if (locked()) { U.toast('🔒 A grid zárolva van – oldd fel a módosításhoz'); return; }
     push();
     if (!x.an.orig) x.an.orig = { bpm: x.an.bpm, grid0: x.an.grid0 };
     if (bpm != null && bpm !== x.an.bpm) x.setBpm(Math.round(bpm * 1000) / 1000);
     if (g0 != null) x.an.grid0 = norm(g0);
-    if (msg) U.toast(msg, 1500);
+    if (msg) U.toast(msg, 2200);
+    if (window.GridLib) GridLib.mark(x, st || 'manual');
     U.buzz(); info();
   }
   function shift(sec) { apply(null, D().an.grid0 + sec); }
 
   var el = document.createElement('div'); el.id = 'gridPro'; el.className = 'sheet';
   function b(id, t, cls) { return '<button class="sb ' + (cls || '') + '" data-g="' + id + '">' + t + '</button>'; }
-  el.innerHTML = '<div class="shead"><h2 id="gpT">Beatgrid</h2><div class="sp"></div>' + b('play', '▶ / ❚❚') + b('metro', '♩ Metronóm') + b('undo', '↶ Vissza') + b('lock', '🔒 Zár') + '<button class="sb close" id="gpClose">✕</button></div>' +
+  el.innerHTML = '<div class="shead"><h2 id="gpT">Beatgrid</h2><div class="sp"></div>' + b('play', '▶ / ❚❚') + b('metro', '♩ Metronóm') + b('undo', '↶ Vissza') + b('lock', '🔒 Zár') + b('lib', '📐 Lista') + '<button class="sb close" id="gpClose">✕</button></div>' +
     '<div class="gpBody">' +
     '<div class="gpTop"><div class="gpBpm"><span>BPM</span><input id="gpBpmIn" type="number" step="0.001" inputmode="decimal"><small id="gpInfo"></small></div>' +
     '<div class="gpCanv"><canvas id="gpWave"></canvas><div class="gpZoom">' + b('zout', '－') + '<span id="gpZl"></span>' + b('zin', '＋') + b('drag', 'Húzás: GRID', 'on') + '</div></div>' +
@@ -45,41 +46,15 @@ var GridEd = (function () {
   $('#gpClose').onclick = function () { el.classList.remove('show'); };
 
   /* ---- measurements on the analysed low band (kick positions) ---- */
-  function kickOffsets(fromBeat, toBeat) {
-    var a = D().an, wf = a.wf, L = wf.low, rate = wf.rate, B = bl(), out = [];
-    var thr = 0; for (var i = 0; i < L.length; i += 7) thr = Math.max(thr, L[i]); thr *= 0.45;
-    for (var k = fromBeat; k < toBeat; k++) {
-      var t = a.grid0 + k * B, s0 = Math.floor((t - 0.3 * B) * rate), s1 = Math.ceil((t + 0.3 * B) * rate), best = -1, bi = -1;
-      if (s0 < 1 || s1 >= L.length - 1) continue;
-      // onset = steepest rise of the full-band envelope (the kick's click lives in the mids/highs;
-      // the low band alone rises 20-30 ms late on real kicks and would pull the grid late)
-      var Mi = wf.mid, Hi = wf.high;
-      for (var j = s0; j < s1; j++) { var dv = (L[j + 1] - L[j - 1]) + 0.8 * (Mi[j + 1] - Mi[j - 1]) + 0.8 * (Hi[j + 1] - Hi[j - 1]); if (dv > best) { best = dv; bi = j; } }
-      var mx = 0; for (j = s0; j < s1; j++) mx = Math.max(mx, L[j]);
-      if (bi >= 0 && mx >= thr && best > 6) out.push({ k: k, off: bi / rate - t });
-    }
-    return out;
-  }
-  function median(a) { var s = a.slice().sort(function (x, y) { return x - y; }); return s.length ? s[s.length >> 1] : 0; }
+  function kickOffsets(fromBeat, toBeat) { return GridQ.offsets(D().an, fromBeat, toBeat); }
+  var median = GridQ.median;
   function nearBeat() { var B = bl(), a = D().an, p = D().pos(); return Math.round((p - a.grid0) / B); }
 
   function autoFix() {
-    var x = D(), a = x.an, B = bl(), nb = Math.floor((x.duration() - a.grid0) / B);
-    var o = kickOffsets(0, nb); if (o.length < 16) { U.toast('Kevés kick a számban – használd az A/B pontot vagy a TAP-et'); return; }
-    // robust line fit: offset(k) = c + s·k  (iterate, dropping outliers)
-    var pts = o, c = 0, s = 0;
-    for (var it = 0; it < 3; it++) {
-      var n = pts.length, sx = 0, sy = 0, sxx = 0, sxy = 0;
-      pts.forEach(function (q) { sx += q.k; sy += q.off; sxx += q.k * q.k; sxy += q.k * q.off; });
-      var den = n * sxx - sx * sx; s = den ? (n * sxy - sx * sy) / den : 0; c = (sy - s * sx) / n;
-      var res = pts.map(function (q) { return Math.abs(q.off - (c + s * q.k)); }), md = median(res) * 2.5 + 0.002;
-      pts = pts.filter(function (q, i) { return res[i] <= md; });
-      if (pts.length < 12) break;
-    }
-    var newB = B + s, bpm = 60 / newB;
-    if (Math.abs(bpm - a.bpm) > 1) bpm = a.bpm; // not a drift: keep tempo, fix offset only
-    else if (Math.abs(bpm - Math.round(bpm)) < 0.015) bpm = Math.round(bpm);
-    apply(bpm, a.grid0 + c, '⚡ Javítva: ' + (c * 1000 >= 0 ? '+' : '') + (c * 1000).toFixed(1) + ' ms · ' + bpm.toFixed(3) + ' BPM (' + pts.length + ' kick alapján)');
+    var x = D(), q = GridQ.check(x.an, x.duration());
+    if (q.n < 16 || q.grid0 == null) { U.toast('Kevés kick a számban – használd az A/B pontot vagy a TAP-et'); return; }
+    var c = (q.grid0 - x.an.grid0) * 1000;
+    apply(q.bpm, q.grid0, '⚡ Javítva: ' + (c >= 0 ? '+' : '') + c.toFixed(1) + ' ms · ' + q.bpm.toFixed(3) + ' BPM (' + q.n + ' kick alapján' + (q.grade === 'unverifiable' ? ', bizonytalan ritmus' : '') + ')', 'fixed');
   }
 
   /* ---- metronome (clicks straight to the output, not into the recording) ---- */
@@ -123,8 +98,9 @@ var GridEd = (function () {
           var nb2 = 60 * n / dt; apply(nb2, ptA, 'BPM ' + nb2.toFixed(3) + ' (' + n + ' ütés A és B között)'); ptA = null; break;
         }
         case 'auto': autoFix(); break;
-        case 'reset': if (a.orig) apply(a.orig.bpm, a.orig.grid0, 'Eredeti grid'); break;
-        case 'undo': { var u = undo.pop(); if (!u) { U.toast('Nincs mit visszavonni'); break; } x.setBpm(u.bpm); a.grid0 = u.grid0; info(); break; }
+        case 'lib': if (window.GridLib) GridLib.open(); break;
+        case 'reset': if (locked()) { U.toast('🔒 A grid zárolva van'); break; } push(); if (window.GridLib && x.meta) GridLib.revert(x.meta.id); else if (a.orig) { x.setBpm(a.orig.bpm); a.grid0 = a.orig.grid0; } U.toast('Alap elemzés visszaállítva'); info(); break;
+        case 'undo': { var u = undo.pop(); if (!u) { U.toast('Nincs mit visszavonni'); break; } x.setBpm(u.bpm); a.grid0 = u.grid0; if (window.GridLib) GridLib.mark(x, 'manual'); info(); break; }
         case 'lock': if (x.meta) { if (locks[x.meta.id]) delete locks[x.meta.id]; else locks[x.meta.id] = 1; store('gridlock', locks); info(); } break;
         case 'metro': metro = !metro; metroNext = -1; btn.classList.toggle('on', metro); break;
         case 'play': E.resume(); x.toggle(); break;
@@ -146,7 +122,7 @@ var GridEd = (function () {
       if (dragMode === 'grid') { if (locked()) return; if (!pushed && Math.abs(dx) > 2) { push(); pushed = true; if (!x.an.orig) x.an.orig = { bpm: x.an.bpm, grid0: g0 }; } x.an.grid0 = norm(g0 + dx * secPerPx); info(); }
       else x.seek(Math.max(0, p0 - dx * secPerPx));
     }
-    function up(ev) { if (ev.pointerId !== e.pointerId) return; wv.removeEventListener('pointermove', mv); wv.removeEventListener('pointerup', up); wv.removeEventListener('pointercancel', up); }
+    function up(ev) { if (ev.pointerId !== e.pointerId) return; if (pushed && window.GridLib) GridLib.mark(x, 'manual'); wv.removeEventListener('pointermove', mv); wv.removeEventListener('pointerup', up); wv.removeEventListener('pointercancel', up); }
     wv.addEventListener('pointermove', mv); wv.addEventListener('pointerup', up); wv.addEventListener('pointercancel', up); e.preventDefault();
   });
 

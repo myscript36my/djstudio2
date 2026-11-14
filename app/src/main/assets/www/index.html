@@ -15,6 +15,7 @@
     <button class="tb ai" data-c="ai">🤖 MI</button>
     <button class="tb" data-c="voice">🎤</button>
     <button class="tb" data-c="analyzer">📊</button>
+    <button class="tb" data-c="gridlib">📐</button>
     <button class="tb" data-c="colorType">COLOR: FILTER</button>
     <div class="knob xs" data-c="colorParam"><i></i></div>
     <button class="tb" data-c="settings">⚙</button>
@@ -87,7 +88,7 @@
       <p><b>Deck betű</b> (A/B) koppintás = váltás C/D deckre.</p>
       <p><b>Hullámforma</b> húzása = tekerés, dupla koppintás = nagyítás.</p>
       <p><b>DDJ-1000:</b> USB-OTG kábellel a telefonra/tabletre dugva működik.</p>
-      <p><b>🤖 MI:</b> Automix Svetec / Kobosil / klasszikus stílusban, számajánló, 🎤 hangparancsok. <b>📊</b> = zene-analizátor (BPM, hangnem, energia, szerkezet). <b>STEM</b> fül: vokál / dob / basszus / dallam külön ki-be.</p>
+      <p><b>🤖 MI:</b> Automix Svetec / Kobosil / klasszikus stílusban, számajánló, 🎤 hangparancsok. <b>📊</b> = zene-analizátor (BPM, hangnem, energia, szerkezet). <b>📐</b> = Grid-kezelő: az alapból és az utólag elemzett/javított számok külön listában. <b>STEM</b> fül: vokál / dob / basszus / dallam külön ki-be.</p>
     </div></div>
   </div>
   <div id="toast"></div>
@@ -104,6 +105,7 @@ function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage
 <script src="js/wave.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/midi.js"></script>
+<script src="js/gridlib.js"></script>
 <script src="js/ai.js"></script>
 <script src="js/analyzer.js"></script>
 <script src="js/grid.js"></script>

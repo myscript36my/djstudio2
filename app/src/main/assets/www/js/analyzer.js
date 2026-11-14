@@ -31,7 +31,7 @@ var Analyzer = (function () {
   $('#anaRe').onclick = function () {
     var d = U.sel(), D = DK[d]; if (!D.buf) { U.toast('A kiválasztott deck üres'); return; }
     U.toast(LET[d] + ': újraelemzés…');
-    Analysis.analyze(D.buf).then(function (a) { a.dur = D.buf.duration; D.an = a; D.applyShift && D.applyShift(); render(true); U.toast(LET[d] + ': ' + a.bpm + ' BPM · ' + a.camelot + ' · E' + a.energy); });
+    Analysis.analyze(D.buf).then(function (a) { a.dur = D.buf.duration; D.an = a; D.applyShift && D.applyShift(); if (window.GridLib) GridLib.mark(D, 'reanalyzed'); render(true); U.toast(LET[d] + ': ' + a.bpm + ' BPM · ' + a.camelot + ' · E' + a.energy); });
   };
 
   function bar(v, col) { return '<span class="anaBar"><i style="width:' + Math.round(Math.max(0, Math.min(1, v)) * 100) + '%;background:' + col + '"></i></span>'; }

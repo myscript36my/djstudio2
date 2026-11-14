@@ -22,6 +22,27 @@ A számítási mag Rustban van megírva, és WebAssembly-ként fut az appon bel�
 - Más nyilvános profil is megnyitható (név, felhasználónév vagy link); a „↩ Vissza a saját profilomra” gomb visszaállít.
 - Profilonként: ♥ Kedveltek · 🎵 Saját számok · 📃 Lejátszási listák · ⭐ Kedvelt listák · 🔁 Repostok · 📰 Hírfolyam
 
+## 📐 Grid-kezelő (📐 gomb a felső sávban)
+
+Külön képernyő az összes elemzett szám gridjéhez, két automatikus listával:
+
+- **Alap elemzés** – az automatikusan elemzett, érintetlen számok
+- **Utólag elemzett / javított** – amit az AI ellenőrzött (✓) vagy kijavított, amit kézzel szerkesztettél, vagy újraelemeztél
+- Minden sorban színes jelvény mutatja a mért pontosságot (a dobok átlagos eltérése a gridtől ms-ban), mellette a ritmus szórása és a tempócsúszás
+- Szűrés cím szerint; sorrend: legújabb / legpontatlanabb elöl / cím
+- A sorra vagy az A/B gombra koppintva a szám betölt a deckre, és megnyílik a szerkesztő; „↺ Alap” visszaállítja az eredeti elemzést
+- Felül a deckeken lévő számok: **🤖 AI ellenőrzés** és **✎ Szerkesztés** gomb
+- A javított grid elmentődik, és a szám következő betöltésekor automatikusan visszajön
+
+### 🤖 Az AI-keverő futás közbeni grid-ellenőrzése
+
+- Minden számot, amihez az Automix hozzányúl, **megmér a dobok alapján**: átlagos eltérés, szórás (ritmuspontosság), tempócsúszás a teljes számon
+- Ha a grid el van tolva, vagy a BPM nem pontos (a kickek egyenletesen elcsúsznak), **kijavítja a kezdőpontot és a BPM-et** 0,001 pontossággal, még a keverés előtt. Kézzel szerkesztett vagy 🔒 zárolt gridet nem ír felül.
+- A BPM-et csak akkor módosítja, ha a csúszás a szám mindkét felében egyformán megvan – egy későn játszott szakasz miatt nem.
+- **Keverés közben** másodpercenként kétszer megméri mindkét szám kickjeit a lejátszófej körül, és a szinkront **kickre illeszti** (nem csak gridre) – így ott is pontos, ahol egy szám helyben eltér a saját gridjétől.
+- Az állapot a 🤖 MI panel „Grid-ellenőrzés” sorában látszik; a bizonytalan ritmusú számokat az ajánló hátrébb sorolja.
+- Hangparancs: „grid ellenőrzés”, „grid kezelő”.
+
 ## 📐 PRO beatgrid-szerkesztő (deck → GRID)
 
 - Nagyított 3 sávos hullámforma ütem-, ütés- és frázisvonalakkal; **húzással tolható a grid** (vagy a lejátszófej), 0,5–16 ütemes nagyítás

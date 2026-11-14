@@ -556,7 +556,7 @@ var UI = (function () {
     (function next() {
       if (run.stop) return; if (i >= q.length) { anaRun = null; btnEl.textContent = '⚡ Lista elemzése'; toast('Elemzés kész'); return; }
       var t = q[i++], id = meta(t).id; btnEl.textContent = '■ ' + i + '/' + q.length;
-      (t.local ? readFile(t.file) : SC.download(t).then(function (r) { return r.data; })).then(function (ab) { return E.decode(ab); }).then(function (buf) { return Analysis.analyze(buf); })
+      (t.local ? readFile(t.file) : SC.download(t).then(function (r) { return r.data; })).then(function (ab) { return E.decode(ab); }).then(function (buf) { return Analysis.analyze(buf).then(function (an) { if (window.GridLib) { var mm = meta(t); GridLib.record(id, mm.title, mm.artist, an, buf.duration); } return an; }); })
         .then(function (an) { analyzed[id] = { bpm: an.bpm, key: an.key, camelot: an.camelot, loud: an.loud, energy: an.energy, ts: Date.now(), sc: t.local ? null : { id: t.id, title: t.title, artwork_url: t.artwork_url, user: t.user ? { username: t.user.username } : null, full_duration: t.full_duration } }; store('analyzed', analyzed); renderLib(); })
         .catch(function () {}).then(function () { setTimeout(next, 250); });
     })();
@@ -596,6 +596,7 @@ var UI = (function () {
       .then(function (x) {
         var buf = x[0], an = x[1]; if (D.playing) throw new Error('A deck közben elindult');
         m.dur = buf.duration; D.load(buf, m, an); D.keyLock = S.mt === '1'; D.applyShift(); restoreMem(D);
+        if (window.GridLib) GridLib.onLoad(D); // grid library: stored corrections + accuracy check
         // MI hot cues from the song structure (only when the track has no saved cues): 1 intro · 2 first drop · 3 break · 4 outro
         if (an.segs && !D.hot.some(function (x) { return x != null; })) { D.hot[0] = an.mixIn != null ? an.mixIn : null; D.hot[1] = an.drop; D.hot[2] = an.brk; D.hot[3] = an.outro; D._autoHot = JSON.stringify(D.hot); } else D._autoHot = null;
         if (S.ag === '1' && an.loud != null) D.setVal('trim', clamp(-10 - an.loud, -12, 12) / 12);
@@ -629,6 +630,7 @@ var UI = (function () {
 
   return { C: C, toast: toast, shift: shift, sel: function () { return sel; }, loadTrack: loadTrack,
     onScLogin: function (u) { toast('🔐 Bejelentkezve: ' + u.username, 3000); openSheet('lib'); showProfile(); },
+    forgetGrid: function (id) { if (mem[id]) { mem[id].ed = false; store('mem', mem); } },
     selectDeck: selectDeck, openSheet: openSheet, closeSheets: closeSheets, isOpen: isOpen, collect: collect, esc: esc, buzz: buzz, LET: LET, COL: COL,
     meta: meta, analyzed: function () { return analyzed; }, libList: function () { return libRaw; }, isLoading: function (d) { return loading[d]; }, side: function () { return side.slice(); }, midiStatus: function (t, ok) { var s = $('#midiSt'); s.textContent = t; s.style.color = ok ? '#3e3' : ''; } };
 })();
