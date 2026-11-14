@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="hu"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0e1013">
+<title>Zene Kereső</title>
+<link rel="stylesheet" href="kereso.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand"><span class="logo">♪</span> Zene <b>Kereső</b><div class="sp"></div><span id="netDot" title="Hálózat"></span></div>
+  <div class="search">
+    <input id="q" type="search" placeholder="Előadó, cím, műfaj – vagy link…" enterkeyhint="search" autocomplete="off" spellcheck="false">
+    <button id="paste" class="ic" aria-label="Link beillesztése">📋</button>
+    <button id="go" class="ic pri" aria-label="Keresés">🔍</button>
+    <div id="sugg"></div>
+  </div>
+  <div class="chips" id="srcChips">
+    <button class="chip" data-src="sc">SoundCloud</button><button class="chip" data-src="au">Audius</button><button class="chip" data-src="ov">Openverse</button><button class="chip" data-src="ia">Archive.org</button><button class="chip" data-src="ja">Jamendo</button>
+    <button class="chip ghost" id="filtBtn">⚙ Szűrők</button>
+  </div>
+</header>
+
+<main id="main">
+  <div id="vhead"></div>
+  <div id="list"></div>
+</main>
+
+<div id="player">
+  <div id="pBar"><input type="range" id="pSeek" min="0" max="1000" value="0"></div>
+  <div class="prow">
+    <img id="pArt" alt=""><div class="pt"><div id="pTitle">Nincs lejátszás</div><div id="pSub">Koppints egy számra a lejátszáshoz</div></div>
+    <button class="ic" id="pPrev">⏮</button><button class="ic big" id="pPlay">▶</button><button class="ic" id="pNext">⏭</button>
+  </div>
+</div>
+
+<nav id="nav">
+  <button data-v="search" class="on"><i>🔍</i>Keresés</button>
+  <button data-v="trend"><i>🔥</i>Trend</button>
+  <button data-v="queue"><i>⬇</i>Letöltések<b id="badge"></b></button>
+  <button data-v="lib"><i>📁</i>Könyvtár</button>
+  <button data-v="settings"><i>⚙</i>Beállítások</button>
+</nav>
+
+<div id="filters" class="sheet">
+  <div class="sh"><h3>Szűrők</h3><button class="ic" data-close>✕</button></div>
+  <div class="frow"><span>Hossz</span><div class="seg" data-f="dur"><button data-v="any">Mind</button><button data-v="short">&lt; 2 p</button><button data-v="track">2–10 p</button><button data-v="long">Mix 10+</button></div></div>
+  <div class="frow"><span>Sorrend</span><div class="seg" data-f="sort"><button data-v="relevant">Relevancia</button><button data-v="popular">Népszerű</button><button data-v="recent">Legújabb</button></div></div>
+  <div class="frow"><span>Műfaj</span><input id="fGenre" list="genreList" placeholder="pl. House"><datalist id="genreList"></datalist></div>
+  <div class="frow"><span>BPM</span><input id="fBpmMin" type="number" inputmode="numeric" placeholder="min"><input id="fBpmMax" type="number" inputmode="numeric" placeholder="max"></div>
+  <div class="frow"><span>Csak letölthető</span><div class="seg" data-f="dl"><button data-v="0">Nem</button><button data-v="1">Igen</button></div></div>
+  <div class="frow"><button class="btn" id="fReset">Alaphelyzet</button><div class="sp"></div><button class="btn pri" id="fApply">Keresés</button></div>
+</div>
+
+<div id="menu" class="sheet"></div>
+<div id="shade"></div>
+<div id="toast"></div>
+<audio id="audio" preload="auto"></audio>
+
+<script src="js/net.js"></script>
+<script src="js/sc.js"></script>
+<script src="js/sources.js"></script>
+<script src="js/analysis.js"></script>
+<script>var Engine = { decode: function (ab) { return new Promise(function (res, rej) { new OfflineAudioContext(2, 44100, 44100).decodeAudioData(ab, res, rej); }); } };</script>
+<script src="js/dl.js"></script>
+<script src="js/kereso.js"></script>
+</body></html>

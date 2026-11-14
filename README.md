@@ -1,3 +1,25 @@
+# Zene Kereső – Android
+
+Önálló zenekereső, lejátszó és letöltő app (`zenekereso` modul, APK: **Zene-Kereso.apk**).
+
+- Egyszerre keres: SoundCloud, Audius, Openverse (ingyenes Creative Commons zenék), Archive.org, Jamendo
+- Javaslatok gépelés közben, előzmények, szűrők (hossz, műfaj, BPM, sorrend, csak letölthető)
+- Link beillesztése vagy **megosztása** más appból (SoundCloud, Audius, archive.org, közvetlen hangfájl)
+- 🔥 Trend toplisták műfajonként, ✨ hasonló zenék, „több ettől az előadótól”
+- Beépített lejátszó (következő/előző, tekerés, háttérben is szól), albumok és lejátszási listák egyben
+- ⬇ Letöltéskezelő (párhuzamos, haladás, újrapróbálás, „mind letöltése”), 📁 offline Könyvtár kereséssel,
+  rendezéssel, keveréssel
+- 💾 Mentés a telefon Zene/Zene Kereső mappájába ID3 címkékkel és borítóval (ha a szerző engedi)
+- Opcionális BPM- és hangnemelemzés, 🔌 kapcsolatteszt
+- Natív hálózati réteg: minden kérés az app Java-részén megy át, így a SoundCloud is elérhető
+
+Fájlként csak olyan szám menthető, amelynek letöltését a szerző engedélyezte; minden más az appon belül,
+offline játszható.
+
+A közös kód (keresés, letöltés, hálózat) a `shared/` mappában van, ezt a DJ Studio is használja.
+
+---
+
 # DJ Studio 3.0 – Android
 
 Érintőképernyős DJ alkalmazás telefonra és tabletre: 4 deck, jog wheel, SYNC, hot cue, loop,
@@ -38,7 +60,8 @@ csak az appon belül, offline gyorsítótárként érhető el – ugyanúgy, min
    - Ha a `.github` mappa nem látszik (rejtett), lásd lent az „Ha nincs Actions” részt.
 5. Kattints fent az **Actions** fülre. A „DJ Studio APK” már fut (kb. 4–6 perc).
 6. Ha zöld pipa lett, kattints rá, és lent az **Artifacts** résznél töltsd le a
-   **DJStudio-2.0-APK** fájlt. Ebben van a `DJStudio-2.0.apk`.
+   **Zene-Kereso-APK** (vagy **DJStudio-APK**) fájlt,
+   vagy a **Releases** résznél közvetlenül a `Zene-Kereso.apk`-t.
 
 **Ha nincs Actions:** Actions fül → **set up a workflow yourself** → másold be a
 `.github/workflows/build.yml` tartalmát → **Commit changes**.
