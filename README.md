@@ -22,20 +22,40 @@ A számítási mag Rustban van megírva, és WebAssembly-ként fut az appon bel�
 - Más nyilvános profil is megnyitható (név, felhasználónév vagy link); a „↩ Vissza a saját profilomra” gomb visszaállít.
 - Profilonként: ♥ Kedveltek · 🎵 Saját számok · 📃 Lejátszási listák · ⭐ Kedvelt listák · 🔁 Repostok · 📰 Hírfolyam
 
-## 🏭 Kobosil-stílusú keverés – pontos paraméterek
+## 🏭 Schranz / Kobosil keverés – paraméterek
 
-🤖 MI → Keverési stílus: **Kobosil (ipari techno)** → Kobosil-technika: Váltakozó vagy egy fix technika. Az értékek a stílus ismert jegyei (gyors, kemény, ipari techno; rövid átmenetek; a két basszus sosem szól együtt) alapján készült beállítások, nem Kobosil saját presetjei.
+🤖 MI → Keverési stílus: **Schranz / Kobosil** → Átmenet-technika: **Hosszú rétegzés** (alap) vagy **Vegyes**.
 
-**Alapok:** 138–150 BPM (az ajánló ezt a sávot részesíti előnyben, energia azonos vagy +1) · a bejövő szám DROP-ja a keverés végére esik · a keverés 16 ütemes frázishatáron indul · a bejövő szám 1 ütemen belül teljes hangerőn, LOW kill-lel · basszuscsere mindig egy lépésben, ütemre · keverés után a tempó 32 ütem alatt visszaáll a szám saját tempójára.
+A schranz és a hardgroove számok loopokra épülnek, hosszú, keverésre írt intróval és outróval, ezért a profi DJ-k (Chris Liebing „wall of sound”-ja, Ornella 3 CDJ + Xone:96 setupja, Fernanda Martins 146–158 BPM-es setjei, Nikolina „schroove”-ja) hosszan rétegzik őket, és **egyszerre csak egy basszus szól**. Az alapbeállítás ezt követi:
 
-| Technika | Hossz | 140 / 145 / 150 BPM | Lépések (ütemben) |
+| | Érték |
+|---|---|
+| BPM | 145–158 (az ajánló ezt részesíti előnyben); a set tempója egyenletes, nincs tempócsúsztatás |
+| Számválasztás | energia azonos vagy lassan emelkedő (+0,3 lépés), a hangnem kevésbé számít (ütős zene) |
+| Keverés indul | a kimenő szám outrójánál, 8 ütemes frázishatáron |
+| Bejövő szám | az első DROP-ja a keverés végére esik |
+| **Hosszú rétegzés** | **32 ütem** – 145 BPM: 53 mp · 150 BPM: 51 mp · 155 BPM: 50 mp |
+
+Hosszú rétegzés lépései (ütemben, 32 ütemes keverésnél):
+
+| Ütem | Bejövő (B) | Kimenő (A) |
+|---|---|---|
+| 0–8 | crossfader középre úszik; LOW kill, MID −30% | teljes |
+| 4–16 | MID −30% → 0 | HI 0 → −20% |
+| **16** | **LOW be** (egy lépésben, ütemre) | **LOW kill** |
+| 16–28 | teljes | ütős rétegként marad: HPF 30 → 250 Hz, MID 0 → −30% |
+| 28–32 | teljes | crossfaderrel ki, HPF 250 → 800 Hz |
+
+**Vegyes** mód: főleg rétegzés, minden 3–4. váltás egy rövid, kemény technika (feszültség és feloldás):
+
+| Technika | Hossz | 150 BPM | Lényeg |
 |---|---|---|---|
-| **Basszusvágás** | 16 ütem | 6,9 / 6,6 / 6,4 mp | 0: bejövő be, LOW kill, MID −25%→0 · **8: basszuscsere** · 8–15: kimenőn HPF 30 Hz → 1,8 kHz · 14: ECHO ½ ütem, szint 55% · 15: kimenő MID+HI kill · 15,75: vágás |
-| **Loop-roll** | 16 ütem | 6,9 / 6,6 / 6,4 mp | 0: kimenőn 4 ütemes loop · **8: loop 2 + basszuscsere** · 12: loop 1 · 14: ½ · 15: ¼ · 8–16: HPF 30 Hz → 2,5 kHz · 15,75: vágás a dropra |
-| **Echo-kidobás** | 8 ütem | 3,4 / 3,3 / 3,2 mp | 0: bejövő be, LOW kill · **4: basszuscsere** · 5: kimenőn ECHO ¾ ütem, szint 70% · 6: kimenő LOW+MID+HI kill (csak a visszhang szól) · 7,75: vágás |
-| **Szűrő-slam** | 32 ütem | 13,7 / 13,2 / 12,8 mp | 0–16: bejövő 1,5 kHz HPF-fel (csak cinek) · 16–24: HPF 1,5 kHz → 300 Hz · **24: HPF ki + basszuscsere** · 24–32: kimenőn LPF 22 kHz → 500 Hz · 28: REVERB 50% · 29–32: crossfader át |
+| Basszusvágás | 8 ütem | 13 mp | felénél basszuscsere; kimenő HPF 30 Hz → 1,8 kHz; az utolsó 2 ütésen ECHO ½, majd vágás |
+| Loop-roll | 8 ütem | 13 mp | kimenő loop 4 → 2 → 1 → ½ → ¼ ütés, HPF 30 Hz → 2,5 kHz; vágás a dropra |
+| Echo-kidobás | 4 ütem | 6 mp | felénél basszuscsere; ECHO ¾ ütés, a kimenő száraz jele elnémul, csak a visszhang szól |
+| Szűrő-slam | 16 ütem | 26 mp | bejövő 1,5 kHz HPF-fel (csak cinek) → nyit 300 Hz-ig → ¾-nél szűrő ki + basszuscsere; kimenő LPF → 500 Hz + REVERB |
 
-Hangparancs: „Kobosil stílus”, „basszusvágás”, „loop roll”, „echo kidobás”, „szűrő slam” (+ „most” az azonnali indításhoz).
+Az „Átmenet hossza” gombok (4/8/16/32/64 **ütem**) felülírják a stílus alaphosszát. Hangparancs: „schranz stílus”, „rétegzés”, „vegyes”, „basszusvágás”, „loop roll”, „echo kidobás”, „szűrő slam”.
 
 ## 📐 Grid-kezelő (📐 gomb a felső sávban)
 
