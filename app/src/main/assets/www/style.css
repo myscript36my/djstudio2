@@ -166,3 +166,6 @@ button{touch-action:manipulation}
 .lback{padding:9px 10px;color:#00c3ff;font-size:14px}
 #storInfo{margin-right:8px}
 .sb.sure{background:#a00;color:#fff}
+.src.ov{background:#3ddc84}
+.lr .lic{color:#3ddc84}
+#netRes{display:flex;flex-wrap:wrap;font-size:12px}#netRes span{margin:3px 10px 3px 0;color:#999}#netRes .ok{color:#3e3}#netRes .bad{color:#f66}

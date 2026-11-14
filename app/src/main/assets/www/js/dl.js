@@ -99,7 +99,7 @@ var DL = (function () {
   }
   function makeRec(t, r) {
     var m = Sources.info(r.track || t), mime = Sources.sniff(r.data) || (r.mime || '').split(';')[0] || 'audio/mpeg';
-    var rec = { id: Sources.idOf(t), t: Sources.slim(r.track || t), title: m.title, artist: m.artist, dur: m.dur, art: m.art, artBig: m.artBig, genre: m.genre, src: m.src, exportable: m.exportable, mime: mime, snip: !!r.snip, link: m.link };
+    var rec = { id: Sources.idOf(t), t: Sources.slim(r.track || t), title: m.title, artist: m.artist, dur: m.dur, art: m.art, artBig: m.artBig, genre: m.genre, src: m.src, exportable: m.exportable, mime: mime, snip: !!r.snip, link: m.link, license: m.license || '' };
     if (m.bpm) rec.an = { bpm: m.bpm, key: m.key, camelot: m.camelot, src: 'meta' };
     return rec;
   }
@@ -139,7 +139,7 @@ var DL = (function () {
     var an = rec.an || {}, frames = [
       text('TIT2', rec.title), text('TPE1', rec.artist), text('TCON', rec.genre),
       an.bpm ? text('TBPM', String(Math.round(an.bpm))) : null, an.key ? text('TKEY', an.key) : null,
-      an.camelot ? comm(an.camelot + (an.key ? ' – ' + an.key : '') + ' · DJ Studio') : null,
+      an.camelot || rec.license ? comm([an.camelot ? an.camelot + (an.key ? ' – ' + an.key : '') : '', rec.license ? 'Licenc: ' + rec.license + (rec.link ? ' ' + rec.link : '') : '', 'DJ Studio'].filter(Boolean).join(' · ')) : null,
       cover ? apic(cover) : null
     ].filter(Boolean);
     var len = frames.reduce(function (a, f) { return a + f.length; }, 0), pad = 256, size = len + pad;
@@ -151,7 +151,7 @@ var DL = (function () {
   }
   function fetchCover(u) {
     if (!u) return Promise.resolve(null);
-    return fetch(u).then(function (r) { if (!r.ok) return null; var ct = r.headers.get('content-type') || ''; if (ct && ct.indexOf('jpeg') < 0 && ct.indexOf('jpg') < 0) return null; return r.arrayBuffer(); }).catch(function () { return null; });
+    return NET.fetch(u).then(function (r) { if (!r.ok) return null; var ct = r.headers.get('content-type') || ''; if (ct && ct.indexOf('jpeg') < 0 && ct.indexOf('jpg') < 0) return null; return r.arrayBuffer(); }).catch(function () { return null; });
   }
   var EXT = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/wav': 'wav', 'audio/webm': 'webm', 'audio/aac': 'aac' };
   function fname(rec, ext) {

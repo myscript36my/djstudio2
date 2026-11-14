@@ -15,6 +15,8 @@ import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -85,6 +87,12 @@ public class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (NetProxy.handles(request)) return NetProxy.handle(request);
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 if (midi != null) midi.announce();
             }
@@ -104,6 +112,10 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String version() { return "3.0"; }
+
+        /** true when https://djproxy.local/f?u=... is served natively (see NetProxy) */
+        @JavascriptInterface
+        public boolean hasProxy() { return true; }
 
         @JavascriptInterface
         public void beginFile(String name) {
