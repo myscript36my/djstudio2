@@ -74,6 +74,22 @@ Nem várja meg a szám végét: kb. **2:45** után (Schranz / Kobosil; Svetec 2:
 
 Keverés közben és az utolsó 8 ütemben a keverés előtt nem effektez; ha te kapcsolsz be effektet vagy kilövöd a basszust, nem nyúl bele; ha tekersz vagy megállítasz, azonnal mindent visszaállít.
 
+### Amit a DJ-iskolák tanítanak – és az MI így követi
+
+| Szabály (forrás: DJ-oktató anyagok) | Az MI-ben |
+|---|---|
+| A bejövő szám LOW-ja le, mielőtt a fader fel megy; sosem szól két basszus | ✓ minden technikánál |
+| Basszuscsere egy határozott mozdulat (1–2 ütés), frázishatáron | ✓ egy lépésben, ütemvonalon |
+| Lassú EQ-keverés: előbb a magasak cserélnek, aztán a basszus | ✓ rétegzésnél: bejövő HI −50% → 0 (0–8. ütem), kimenő HI 0 → −40% (4–16.), basszus a 16.-on |
+| A kimenő szám breakdownja az átkeverés ablaka | ✓ a keverés a következő breaknél / groove-nál / outrónál indul |
+| HPF a kimenőn az utolsó 8–16 ütemben, a bejövő dropjára elengedve | ✓ |
+| Build: loop felezés + HPF emelés, kilépés a drop egyesén | ✓ loop-roll, felhúzás |
+| Echo: ½–1 ütés, 60–80% szint; breakdownba hosszabb, buildbe rövidebb | ✓ breakbe ½ / ¾ / 1 ütés a break hosszától függően, 65% |
+| Reverb kis mennyiségben, a breakdownban | ✓ csak „Sok” módban, néha az echo helyett |
+| Az effektet előre beállítani, és ütésre bekapcsolni | ✓ a hangmotor órájára ütemezve |
+| Egyszerre egy effekt; ritkán, mert a kontraszt adja a hatást | ✓ szabad effekt csak hosszú szakaszban, 16 ütemes vonalon, legalább 32 ütem szünettel (Sok: 16) |
+| Techno: az echo out megöli a lendületet, óvatosan | ✓ echo-kidobás átmenetként csak ritkán (Vegyes módban 14 váltásból 1) |
+
 ## ⚙ Akadásmentesség
 
 - **Hang-puffer** (Beállítások): *Stabil* (alap) – nagyobb hangpuffer, nincs kiesés telefonon letöltés, elemzés és animáció közben; *Alacsony késleltetés* – scratch-hez. Újraindítás után lép életbe.

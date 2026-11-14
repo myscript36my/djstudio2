@@ -89,7 +89,7 @@ var AI = (function () {
     return S.style === 'kobosil' ? KTECH[ktech()].bars : style().bars;
   }
   function mixBeats() { return mixBars() * 4; }
-  var AM = { on: false, kaT: 0, started: {}, fxQ: null, fxDone: {}, fxN: 0, phase: 'idle', cur: null, nx: null, nextId: null, p: 0, cb0: 0, from: -1, to: 1, force: false, lastMsg: '', glide: null };
+  var AM = { on: false, kaT: 0, started: {}, fxAt: {}, fxQ: null, fxDone: {}, fxN: 0, phase: 'idle', cur: null, nx: null, nextId: null, p: 0, cb0: 0, from: -1, to: 1, force: false, lastMsg: '', glide: null };
   function status(t) { AM.lastMsg = t; var el = $('#amStat'); if (el) el.textContent = t; }
   function playingDeck() {
     var m = E.masterDeck(); if (m && m.playing && m.an) return m;
@@ -178,7 +178,7 @@ var AI = (function () {
     E.setXfader(AM.from);
     nx.setFader(1); resetDeckFx(nx);
     AM.tech = S.style === 'kobosil' ? ktech() : null; AM.once = {};
-    if (AM.tech === 'layer' && S.eq === '1') nx.setVal('mid', -0.3); // percussion layer first, its mids open up later
+    if (AM.tech === 'layer' && S.eq === '1') { nx.setVal('mid', -0.3); nx.setVal('hi', -0.5); } // percussion layer first, its mids and highs open up later
     if (S.eq === '1') nx.setVal('low', -1);
     if (AM.tech === 'slam') nx.setMixFilter(1500, 22000); // hats and tops only at first
     if (nx.loopOn) nx.exitLoop();
@@ -244,7 +244,9 @@ var AI = (function () {
       if (eq) {
         var sw = p >= 0.5 ? 1 : 0; cur.setVal('low', -sw); nx.setVal('low', -1 + sw);
         nx.setVal('mid', -0.3 * (1 - ramp(p, 0.125, 0.5)));
-        cur.setVal('hi', -0.2 * ramp(p, 0.125, 0.5));
+        // highs change hands first (incoming hats in, outgoing hats out), the bass follows in one move
+        nx.setVal('hi', -0.5 * (1 - ramp(p, 0, 0.25)));
+        cur.setVal('hi', -0.4 * ramp(p, 0.125, 0.5));
         cur.setVal('mid', -0.3 * ramp(p, 0.5, 0.875));
       }
       cur.setMixFilter(p < 0.5 ? 10 : p < 0.875 ? expo(30, 250, ramp(p, 0.5, 0.875)) : expo(250, 800, ramp(p, 0.875, 1)), 22000);
@@ -316,11 +318,15 @@ var AI = (function () {
     var tB = a.grid0 + nb * B, prev = segAt(a, tB - B / 2), next = segAt(a, tB + B / 2);
     if (!prev || !next) return;
     var userFx = D.fxOn, low = D.vals.low, many = lvl === 'high', when = function (k) { return D.ctxAtBeat(k); };
-    var kind = null;
+    var kind = null, id = D.meta.id, last = AM.fxAt[id], gap = (many ? 16 : 32) * 4; // beats between free moves
+    var secLen = (next.e - next.s) / (4 * B), into = (tB - next.s) / (4 * B);        // section length / position in bars
     if (next !== prev && next.t === 'drop') kind = 'drop';
     else if (next !== prev && next.t === 'break') kind = 'break';
-    else if (next === prev && (next.t === 'drop' || next.t === 'groove') && tB - next.s > 4 * B && nb % (many ? 32 : 64) === 0) kind = 'accent';
+    // accents only inside long sections, on a 16-bar line, with plenty of room since the last move:
+    // effects work through contrast – the rarer they come, the stronger they land
+    else if (next === prev && (next.t === 'drop' || next.t === 'groove') && secLen >= (many ? 16 : 32) && into >= 8 && secLen - into >= 4 && nb % 64 === 0 && (last == null || nb - last >= gap)) kind = 'accent';
     if (!kind) return;
+    AM.fxAt[id] = nb;
     var m = { D: D, k0: Math.min(Math.floor(bp), nb - (kind === 'drop' ? (many ? 16 : 8) : 4)), end: nb, userFx: userFx, low: low > -0.5 ? low : null, name: '' };
     if (kind === 'drop') {
       var hpFrom = nb - (many ? 16 : 8);
@@ -330,8 +336,10 @@ var AI = (function () {
       m.name = 'felhúzás + kiállás a dropra';
     } else if (kind === 'break') {
       if (userFx) return;
-      D.setFx({ type: 'echo', beat: 0.75, level: 0.6 }); D.schedSend(true, when(nb - 1)); D.schedSend(false, when(nb));
-      m.echo = true; m.name = 'echo kidobás a breakbe';
+      // longer echo into long breakdowns, shorter into short ones; on 'sok' a reverb throw sometimes instead
+      var brk = secLen;
+      if (many && AM.fxN++ % 3 === 2) { D.setFx({ type: 'reverb', level: 0.45 }); D.schedSend(true, when(nb - 1)); D.schedSend(false, when(nb)); m.echo = true; m.name = 'reverb a breakbe'; }
+      else { D.setFx({ type: 'echo', beat: brk >= 16 ? 1 : brk >= 8 ? 0.75 : 0.5, level: 0.65 }); D.schedSend(true, when(nb - 1)); D.schedSend(false, when(nb)); m.echo = true; m.name = 'echo kidobás a breakbe (' + (brk >= 16 ? '1' : brk >= 8 ? '¾' : '½') + ' ütés)'; }
     } else {
       AM.fxN++;
       if (many && AM.fxN % 2 === 0 && !userFx) {
