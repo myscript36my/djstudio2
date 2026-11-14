@@ -16,7 +16,7 @@ var UI = (function () {
   function buzz() { if (S.vib === '1' && navigator.vibrate) try { navigator.vibrate(10); } catch (e) {} }
 
   var S = store('settings_m') || {};
-  var DEF = { theme: 'rgb', color: 'filter', mt: '1', ag: '1', jog: 'nudge', vib: '1', zoomI: 3, cp: 0.5 };
+  var DEF = { theme: 'rgb', color: 'filter', mt: '1', ag: '1', jog: 'nudge', vib: '1', zoomI: 3, cp: 0.5, lat: 'stable' };
   Object.keys(DEF).forEach(function (k) { if (S[k] == null) S[k] = DEF[k]; });
   function saveS() { store('settings_m', S); }
   E.setColorType(S.color); E.setColorParam(S.cp);
@@ -409,6 +409,7 @@ var UI = (function () {
       S[k] = v; saveS();
       if (k === 'theme') { DK.forEach(function (D, d) { prerenderOverview(d); }); invalidate(); }
       if (k === 'mt') DK.forEach(function (D) { D.setKeyLock(v === '1'); });
+      if (k === 'lat') toast('A hang-puffer az app újraindítása után változik', 3000);
       syncSettings(); buzz();
     });
   });

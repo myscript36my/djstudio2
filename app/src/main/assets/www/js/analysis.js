@@ -352,15 +352,22 @@ var Analysis = (function () {
   }
 
   /* ---- Rust core path: resample to 22.05 kHz stereo (native, fast), analyse in the worker ---- */
+  // full-resolution peak / clip / width scan, in 1 M-sample slices so the UI never freezes on a phone
   function peakStats(buf) {
-    var a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a, pk = 0, clips = 0, run = 0, sm = 0, ss = 0, sl = 0, sr = 0, slr = 0;
-    for (var i = 0; i < a.length; i++) {
-      var x = a[i], y = b[i], ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, m = ax > ay ? ax : ay;
-      if (m > pk) pk = m;
-      if (m >= 0.999) { run++; if (run === 3) clips++; } else run = 0;
-      if ((i & 3) === 0) { var M = x + y, S = x - y; sm += M * M; ss += S * S; sl += x * x; sr += y * y; slr += x * y; }
-    }
-    return { peak: Math.round(20 * Math.log(pk + 1e-9) / Math.LN10 * 10) / 10, clips: clips, width: ss / (sm + ss + 1e-12), corr: slr / Math.sqrt(sl * sr + 1e-12) };
+    var a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : a, pk = 0, clips = 0, run = 0, sm = 0, ss = 0, sl = 0, sr = 0, slr = 0, i = 0, N = a.length;
+    return new Promise(function (res) {
+      (function slice() {
+        var end = Math.min(N, i + 1000000);
+        for (; i < end; i++) {
+          var x = a[i], y = b[i], ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, m = ax > ay ? ax : ay;
+          if (m > pk) pk = m;
+          if (m >= 0.999) { run++; if (run === 3) clips++; } else run = 0;
+          if ((i & 3) === 0) { var M = x + y, S = x - y; sm += M * M; ss += S * S; sl += x * x; sr += y * y; slr += x * y; }
+        }
+        if (i < N) { setTimeout(slice, 0); return; }
+        res({ peak: Math.round(20 * Math.log(pk + 1e-9) / Math.LN10 * 10) / 10, clips: clips, width: ss / (sm + ss + 1e-12), corr: slr / Math.sqrt(sl * sr + 1e-12) });
+      })();
+    });
   }
   function analyzeCore(buf, onStage) {
     var CSR = 22050, len = Math.ceil(buf.duration * CSR), oc = new OfflineAudioContext(2, len, CSR), src = oc.createBufferSource();
@@ -371,7 +378,9 @@ var Analysis = (function () {
       var L = new Float32Array(rb.getChannelData(0)), R = new Float32Array(rb.numberOfChannels > 1 ? rb.getChannelData(1) : rb.getChannelData(0));
       return Core.analyze(L, R, CSR);
     }).then(function (res) {
-      var o = res.info, ps = peakStats(buf);
+      return peakStats(buf).then(function (ps) { return { res: res, ps: ps }; });
+    }).then(function (x) {
+      var res = x.res, o = res.info, ps = x.ps;
       o.wf = { low: res.wf[0], mid: res.wf[1], high: res.wf[2], rms: res.wf[3], rate: o.rate, loud: o.loud };
       o.master = { lufs: o.lufs, lra: o.lra, peak: ps.peak, plr: Math.round((ps.peak - o.lufs) * 10) / 10, clips: ps.clips, width: ps.width, corr: ps.corr };
       o.engine = 'rust';

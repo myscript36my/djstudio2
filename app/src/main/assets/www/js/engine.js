@@ -3,7 +3,10 @@ var Engine = (function () {
   var AC = window.AudioContext || window.webkitAudioContext;
   var ctx;
   // use the device's native rate (44.1 or 48 kHz): forcing a rate makes Android resample and adds latency/glitches
-  try { ctx = new AC({ latencyHint: 'interactive' }); } catch (e) { ctx = new AC(); }
+  // 'balanced' (default) uses a larger audio buffer: no dropouts on phones while the UI, downloads and
+  // analysis run; 'interactive' is lower latency for scratching (Settings → Hang-puffer, applies after restart)
+  var LAT = 'balanced'; try { var ss = JSON.parse(localStorage.getItem('settings_m') || '{}'); if (ss && ss.lat === 'fast') LAT = 'interactive'; } catch (e) {}
+  try { ctx = new AC({ latencyHint: LAT }); } catch (e) { ctx = new AC(); }
   var SR = ctx.sampleRate;
 
   function db(x) { return Math.pow(10, x / 20); }
@@ -363,6 +366,33 @@ var Engine = (function () {
     if (k === 'mid') this.midEq.gain.setTargetAtTime(eq(v), t, 0.01);
     if (k === 'low') this.lowEq.gain.setTargetAtTime(eq(v), t, 0.01);
     if (k === 'filter') this.applyColor();
+  };
+  /* ---- sample-accurate automation (the AI effects): everything lands exactly on a beat ---- */
+  // audio-clock time of absolute beat k of the loaded track (valid while playing without a loop)
+  D.ctxAtBeat = function (k) { return this.startCtx + (this.an.grid0 + k * this.beatLen() - this.startPos) / this.rate(); };
+  function eqDb(x) { return x <= -0.99 ? -40 : x < 0 ? x * 26 : x * 6; }
+  D.schedEq = function (k, v, when) {
+    var n = k === 'low' ? this.lowEq : k === 'mid' ? this.midEq : this.hiEq, self = this, t = Math.max(ctx.currentTime, when);
+    n.gain.setTargetAtTime(eqDb(v), t, 0.003);
+    (this._autoT = this._autoT || []).push(setTimeout(function () { self.vals[k] = v; }, Math.max(0, (t - ctx.currentTime) * 1000)));
+  };
+  // echo / delay send window: the effect hears only what plays between on and off; the tail rings on
+  D.schedSend = function (on, when) {
+    var t = Math.max(ctx.currentTime, when), self = this;
+    this.fxIn.gain.setTargetAtTime(on ? 1 : 0, t, 0.003);
+    (this._autoT = this._autoT || []).push(setTimeout(function () { self.fxOn = on; }, Math.max(0, (t - ctx.currentTime) * 1000)));
+  };
+  D.rampHP = function (f0, f1, t0, t1) {
+    var p = this.mixHP.frequency, now = ctx.currentTime;
+    p.cancelScheduledValues(now); p.setValueAtTime(p.value, now);
+    p.setValueAtTime(f0, Math.max(now, t0)); p.exponentialRampToValueAtTime(f1, Math.max(now + 0.01, t1));
+  };
+  D.cancelAuto = function () {
+    var now = ctx.currentTime, self = this;
+    (this._autoT || []).forEach(clearTimeout); this._autoT = [];
+    [this.lowEq.gain, this.midEq.gain, this.hiEq.gain, this.mixHP.frequency, this.fxIn.gain].forEach(function (p) { p.cancelScheduledValues(now); });
+    ['low', 'mid', 'hi'].forEach(function (k) { var n = k === 'low' ? self.lowEq : k === 'mid' ? self.midEq : self.hiEq; n.gain.setTargetAtTime(eqDb(self.vals[k]), now, 0.01); });
+    this.mixHP.frequency.setTargetAtTime(10, now, 0.02); this.fxIn.gain.setTargetAtTime(this.fxOn ? 1 : 0, now, 0.01);
   };
   D.setMixFilter = function (hp, lp) {
     var t = ctx.currentTime;

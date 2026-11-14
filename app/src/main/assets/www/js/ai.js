@@ -3,7 +3,7 @@
 var AI = (function () {
   var E = Engine, DK = E.decks, U = UI, LET = U.LET, esc = U.esc;
   var S = store('ai_m') || {};
-  var DEF = { beats: 'auto', eq: '1', src: 'all', style: 'svetec' };
+  var DEF = { beats: 'auto', eq: '1', src: 'all', style: 'svetec', play: 'auto', fx: 'mid' };
   Object.keys(DEF).forEach(function (k) { if (S[k] == null) S[k] = DEF[k]; });
   function save() { store('ai_m', S); }
   function $(s) { return document.querySelector(s); }
@@ -64,11 +64,11 @@ var AI = (function () {
   /* Mixing styles. 'svetec' and 'kobosil' are modelled on how those DJs are known to mix (hard, fast,
    * filter + echo cuts vs. long, hypnotic EQ blends). They are style presets, not recordings. */
   var STYLES = {
-    classic: { name: 'Klasszikus', bars: 16, phrase: 8, wB: 0.42, wK: 0.43, wE: 0.15, enStep: 0.5, bpmUp: false, inAt: 'intro', glide: false,
+    classic: { name: 'Klasszikus', play: 210, bars: 16, phrase: 8, wB: 0.42, wK: 0.43, wE: 0.15, enStep: 0.5, bpmUp: false, inAt: 'intro', glide: false,
       desc: 'Simított crossfade 16 ütem alatt, basszuscsere középen.' },
-    svetec: { name: 'Svetec (hard techno)', bars: 8, phrase: 8, wB: 0.38, wK: 0.27, wE: 0.35, enStep: 1, bpmUp: true, inAt: 'drop', glide: true,
+    svetec: { name: 'Svetec (hard techno)', play: 150, bars: 8, phrase: 8, wB: 0.38, wK: 0.27, wE: 0.35, enStep: 1, bpmUp: true, inAt: 'drop', glide: true,
       desc: 'Gyors, agresszív: 8 ütemes keverés, a bejövő DROP-ja a keverés végére esik, kemény basszusvágás ütemre, kimenő szám felüláteresztő szűrővel felhúzva és ECHO-val kivezetve, utána a tempó felfelé tolva.' },
-    kobosil: { name: 'Schranz / Kobosil', bars: 32, phrase: 8, wB: 0.45, wK: 0.15, wE: 0.4, enStep: 0.3, bpmUp: false, inAt: 'drop', glide: false, bpmRange: [145, 158],
+    kobosil: { name: 'Schranz / Kobosil', play: 165, bars: 32, phrase: 8, wB: 0.45, wK: 0.15, wE: 0.4, enStep: 0.3, bpmUp: false, inAt: 'drop', glide: false, bpmRange: [145, 158],
       desc: 'Schranz / hardgroove: a számok loopokra épülnek, ezért hosszan egymásra rétegződnek (32 ütem ≈ 50 mp 150 BPM-en). Egyszerre mindig csak egy basszus szól, a csere a 16. ütemen, ütemre történik; a kimenő szám a végén ütős rétegként, szűrve megy ki. A tempó a set alatt egyenletes, a válogatás 145–158 BPM között lassan építi az energiát. Néha (minden 3–4. váltásnál) egy rövid, kemény vágás töri meg – feszültség és feloldás.' }
   };
   function style() { return STYLES[S.style] || STYLES.classic; }
@@ -89,7 +89,7 @@ var AI = (function () {
     return S.style === 'kobosil' ? KTECH[ktech()].bars : style().bars;
   }
   function mixBeats() { return mixBars() * 4; }
-  var AM = { on: false, kaT: 0, phase: 'idle', cur: null, nx: null, nextId: null, p: 0, cb0: 0, from: -1, to: 1, force: false, lastMsg: '', glide: null };
+  var AM = { on: false, kaT: 0, started: {}, fxQ: null, fxDone: {}, fxN: 0, phase: 'idle', cur: null, nx: null, nextId: null, p: 0, cb0: 0, from: -1, to: 1, force: false, lastMsg: '', glide: null };
   function status(t) { AM.lastMsg = t; var el = $('#amStat'); if (el) el.textContent = t; }
   function playingDeck() {
     var m = E.masterDeck(); if (m && m.playing && m.an) return m;
@@ -103,9 +103,21 @@ var AI = (function () {
   }
   function resetDeckFx(D) { D.setVal('low', 0); D.setVal('mid', 0); D.setVal('hi', 0); D.setMixFilter(10, 22000); }
   /* where (track seconds) the outgoing track should start the blend: its outro, snapped to a phrase */
+  /* when the next track comes in. Pros do not wait for the very end: after ~2–3 minutes, once the track has
+   * delivered its drop, they mix out at the next natural exit – a break, a groove section or the outro –
+   * on a phrase line. 'play' is the target play time in seconds (setting: Számonkénti játékidő). */
+  function playTarget() { return S.play === 'end' ? 0 : S.play && S.play !== 'auto' ? +S.play : style().play || 0; }
   function plannedStart(D, beats) {
     var a = D.an, bl = D.beatLen(), ph = style().phrase * 4, dur = D.duration();
     var latest = dur - (beats + 4) * bl, want = a.mixOut != null ? Math.min(a.mixOut, latest) : latest;
+    var T = playTarget();
+    if (T && D.meta) {
+      var from = AM.started[D.meta.id] != null ? AM.started[D.meta.id] : 0, tt = T * Math.max(0.05, D.rate()); // track seconds
+      var exits = (a.segs || []).filter(function (g) { return (g.t === 'break' || g.t === 'groove' || g.t === 'outro') && g.s >= from + tt * 0.75 && g.s <= latest; });
+      if (a.drop != null) exits = exits.filter(function (g) { return g.s > a.drop; }); // never before the first drop has played
+      if (exits.length && exits[0].s < want) want = exits[0].s;
+      else if (from + tt < want) want = from + tt;
+    }
     var k = Math.floor((want - a.grid0) / (ph * bl) + 1e-6); var t = a.grid0 + k * ph * bl;
     if (t < D.pos()) { // already past it: next bar
       var nb = Math.ceil((D.pos() - a.grid0) / (4 * bl) - 1e-6); t = a.grid0 + nb * 4 * bl;
@@ -177,6 +189,7 @@ var AI = (function () {
     kickAlign(cur, true); kickAlign(nx, true); // line up on the drums actually playing, not only on the grids
     nx.play(); nx.doSync(true); AM.kaT = 0;
     if (cur.meta) hist[cur.meta.id] = 1;
+    cancelFx(); if (nx.meta) AM.started[nx.meta.id] = nx.pos();
     AM.cur = cur; AM.nx = nx; AM.cb0 = beatPos(cur); AM.nb0 = null; AM.p = 0; AM.phase = 'mixing'; AM.force = false; AM.beats = beats; AM.echo = false; AM.glide = null;
     status(st.name + (AM.tech ? ' · ' + KTECH[AM.tech].name : '') + ': ' + LET[cur.i] + ' → ' + LET[nx.i] + ' (' + beats / 4 + ' ütem ≈ ' + Math.round(beats * cur.beatLen() / Math.max(0.05, cur.rate())) + ' mp)');
   }
@@ -274,6 +287,66 @@ var AI = (function () {
       once('rev', p >= 0.875, function () { cur.setFx({ type: 'reverb', level: 0.5, on: true }); });
     }
   }
+  /* ================= AI effects while a track plays =================
+   * Planned one bar ahead from the song structure and scheduled on the audio clock, so every move lands
+   * exactly on the beat even when the UI is busy. Moves:
+   *   before a DROP  : 'felhúzás' – HPF rises over the last 2 bars (4 on 'sok') + 'kiállás' – bass out for
+   *                    the last 2 beats, everything slams back on the 1
+   *   into a BREAK   : echo kidobás – ECHO ¾ beat catches the last beat, the tail rings into the break
+   *   long DROP/GROOVE: every 16 bars (8 on 'sok') a short kiállás (last beat, bass out) or, on 'sok',
+   *                    alternating with an ECHO ½ throw on the last beat
+   * Never during a blend, never in the last 8 bars before it, never over the DJ's own FX or EQ kills. */
+  function segAt(a, t) { var g = null; (a.segs || []).forEach(function (x) { if (x.s <= t + 1e-3) g = x; }); return g; }
+  function cancelFx() {
+    var q = AM.fxQ; if (!q) return; AM.fxQ = null;
+    try { q.D.cancelAuto(); if (q.low != null) q.D.setVal('low', q.low); q.D.setMixFilter(10, 22000); if (q.echo && !q.userFx) { q.D.fxOn = false; q.D.applyFxMix(); } } catch (e) {}
+  }
+  function fxTick(D) {
+    var lvl = S.fx; if (lvl === 'off' || !D.an || !D.an.segs || D.loopOn || D.special || !D.playing) { if (AM.fxQ) cancelFx(); return; }
+    var bp = beatPos(D), B = D.beatLen(), a = D.an, q = AM.fxQ;
+    if (q) { // running: done, or the DJ seeked / changed something → restore at once
+      if (q.D !== D || bp < q.k0 - 0.25 || bp > q.end + 2) { cancelFx(); return; }
+      if (bp > q.end + 0.5) { if (q.echo && !q.userFx) setTimeout(function () { D.applyFxMix(); }, 1500); AM.fxQ = null; }
+      return;
+    }
+    var nb = Math.ceil(bp / 4 - 1e-6) * 4; if (nb - bp < 2.2) nb += 4;        // next bar line at least 2 beats away
+    if (nb - bp > 6 || AM.fxDone[D.meta.id + '|' + nb]) return;
+    AM.fxDone[D.meta.id + '|' + nb] = 1;
+    if (AM.planT != null && a.grid0 + nb * B > AM.planT - 8 * 4 * B) return;  // the blend is near: leave it clean
+    var tB = a.grid0 + nb * B, prev = segAt(a, tB - B / 2), next = segAt(a, tB + B / 2);
+    if (!prev || !next) return;
+    var userFx = D.fxOn, low = D.vals.low, many = lvl === 'high', when = function (k) { return D.ctxAtBeat(k); };
+    var kind = null;
+    if (next !== prev && next.t === 'drop') kind = 'drop';
+    else if (next !== prev && next.t === 'break') kind = 'break';
+    else if (next === prev && (next.t === 'drop' || next.t === 'groove') && tB - next.s > 4 * B && nb % (many ? 32 : 64) === 0) kind = 'accent';
+    if (!kind) return;
+    var m = { D: D, k0: Math.min(Math.floor(bp), nb - (kind === 'drop' ? (many ? 16 : 8) : 4)), end: nb, userFx: userFx, low: low > -0.5 ? low : null, name: '' };
+    if (kind === 'drop') {
+      var hpFrom = nb - (many ? 16 : 8);
+      if (bp < hpFrom + 0.5) D.rampHP(10, many ? 600 : 350, when(hpFrom), when(nb - 0.05)); else D.rampHP(10, 250, when(Math.ceil(bp)), when(nb - 0.05));
+      D.mixHP.frequency.setValueAtTime(10, when(nb));
+      if (low > -0.5) { D.schedEq('low', -1, when(nb - 2)); D.schedEq('low', low, when(nb)); }
+      m.name = 'felhúzás + kiállás a dropra';
+    } else if (kind === 'break') {
+      if (userFx) return;
+      D.setFx({ type: 'echo', beat: 0.75, level: 0.6 }); D.schedSend(true, when(nb - 1)); D.schedSend(false, when(nb));
+      m.echo = true; m.name = 'echo kidobás a breakbe';
+    } else {
+      AM.fxN++;
+      if (many && AM.fxN % 2 === 0 && !userFx) {
+        D.setFx({ type: 'echo', beat: 0.5, level: 0.45 }); D.schedSend(true, when(nb - 1)); D.schedSend(false, when(nb - 0.5));
+        m.echo = true; m.name = 'echo dobás';
+      } else {
+        if (low <= -0.5) return;
+        D.schedEq('low', -1, when(nb - (many ? 2 : 1))); D.schedEq('low', low, when(nb));
+        m.name = 'kiállás';
+      }
+    }
+    AM.fxQ = m; AM.fxLast = m.name + ' · ' + LET[D.i] + ' deck';
+    var el = $('#amFx'); if (el) el.textContent = 'Utolsó effekt: ' + AM.fxLast;
+  }
+
   function tick() {
     if (AM.glide) { var g = AM.glide, q = clamp((beatPos(g.D) - g.b0) / g.len, 0, 1); if (!g.D.playing || g.D.sync) AM.glide = null; else { g.D.setPitch(g.from * (1 - q)); if (q >= 1) AM.glide = null; } }
     if (!AM.on) return;
@@ -292,11 +365,12 @@ var AI = (function () {
     var D = playingDeck();
     if (!D) {
       var ld = DK.filter(function (x) { return x.an && U.side().indexOf(x.i) >= 0 && !U.isLoading(x.i); })[0];
-      if (ld) { E.resume(); if (ld.an.mixIn != null && ld.pos() < 0.05) ld.seek(ld.an.mixIn); ld.play(); E.setMaster(ld); E.setXfader(ld.xfAssign === 'B' ? 1 : -1); hist[ld.meta.id] = 1; status('Automix indul: ' + ld.meta.title); }
+      if (ld) { E.resume(); if (ld.an.mixIn != null && ld.pos() < 0.05) ld.seek(ld.an.mixIn); AM.started[ld.meta.id] = ld.pos(); ld.play(); E.setMaster(ld); E.setXfader(ld.xfAssign === 'B' ? 1 : -1); hist[ld.meta.id] = 1; status('Automix indul: ' + ld.meta.title); }
       else if (AM.phase !== 'loading') { var r = recommend(U.sel(), 1)[0]; if (r) { AM.phase = 'loading'; U.loadTrack(U.sel(), r.t).then(function () { AM.phase = 'idle'; }); status('Első szám betöltése…'); } else status('Nyiss meg zenéket (☰ Zenék), az Automix onnan válogat'); }
       return;
     }
     verifyDeck(D); // the playing track: drums vs. grid, BPM drift
+    fxTick(D);
     var nx = partner(D), beats = mixBeats(), bl = D.beatLen(), rate = Math.max(0.05, D.rate());
     // plan the start once per outgoing track (re-planning every tick would keep pushing it forward)
     var pk = D.i + '|' + (D.meta && D.meta.id) + '|' + beats + '|' + S.style;
@@ -319,7 +393,7 @@ var AI = (function () {
   setInterval(tick, 60);
   function setAutomix(on) {
     AM.on = on; AM.force = false;
-    if (!on) { if (AM.phase === 'mixing') endMix(); AM.phase = 'idle'; status('Automix kikapcsolva'); }
+    if (!on) { cancelFx(); if (AM.phase === 'mixing') endMix(); AM.phase = 'idle'; status('Automix kikapcsolva'); }
     else { E.resume(); status('Automix bekapcsolva – stílus: ' + style().name); }
     syncSheet(); U.toast(on ? '🤖 Automix BE (' + style().name + ')' : 'Automix KI', 2500);
   }
@@ -360,6 +434,7 @@ var AI = (function () {
     if (kv) { S.ktech = kv; S.style = 'kobosil'; save(); AM.planT = null; syncSheet(); if (/most|indit|mehet/.test(s)) mixNow(); return done('technika: ' + (kv === 'rot' ? 'vegyes' : KTECH[kv].name)); }
     if (/kobosil|kobozil|kobosel|berlin|ipari|schranz|sranc|hardgroove/.test(s)) { setStyle('kobosil'); if (/automix|indit|be\b/.test(s)) setAutomix(true); return done('stílus: Kobosil'); }
     if (/klasszikus|normal stilus/.test(s)) { setStyle('classic'); return done('stílus: klasszikus'); }
+    if (/effekt|fx/.test(s) && /(sok|tobb|mersek|kevesebb|ki\b|be\b)/.test(s) && /(ai|automata|automix)/.test(s)) { S.fx = /sok|tobb/.test(s) ? 'high' : /ki\b/.test(s) ? 'off' : 'mid'; save(); syncSheet(); if (S.fx === 'off') cancelFx(); return done('AI effektek: ' + { off: 'ki', mid: 'mérsékelt', high: 'sok' }[S.fx]); }
     if (/automix|auto mix|automata|dj mod/.test(s)) { setAutomix(!off); return done('Automix ' + (off ? 'KI' : 'BE')); }
     if (/(at ?usztat|keverj|atmenet|kevers|valts|kovetkezo szamra)/.test(s)) { var nb = numIn(s); if (nb && [4, 8, 16, 32, 64].indexOf(nb) >= 0) { S.beats = nb; save(); } mixNow(); return done('átúsztatás ' + mixBars() + ' ütem alatt'); }
     if (/(ajanl|kovetkezo|mit jatsz|mi illik)/.test(s)) { var r = recommend(d, 1)[0]; if (!r) return done('nincs ajánlás – nyiss meg zenéket'); if (/(tolts|rakd|tedd)/.test(s)) { var free = partner(D); U.loadTrack(free.i, r.t); return done(U.meta(r.t).title + ' → ' + LET[free.i]); } U.openSheet('aiSheet'); return done('ajánlás: ' + U.meta(r.t).title); }
@@ -428,6 +503,8 @@ var AI = (function () {
     '<div class="srow" id="amKtRow"><span>Átmenet-technika</span><div id="amKt"><button class="sb" data-v="rot">Vegyes (főleg rétegzés)</button>' + KORDER.map(function (k) { return '<button class="sb" data-v="' + k + '">' + KTECH[k].name + ' (' + KTECH[k].bars + ' ütem)</button>'; }).join('') + '</div></div>' +
     '<div class="srow"><span>Átmenet hossza</span><div id="amBeats"><button class="sb" data-v="auto">Stílus szerint</button>' + [4, 8, 16, 32, 64].map(function (b) { return '<button class="sb" data-v="' + b + '">' + b + ' ütem</button>'; }).join('') + '</div></div>' +
     '<div class="srow"><span>Keverés</span><div id="amEq"><button class="sb" data-v="1">Basszuscsere (EQ)</button><button class="sb" data-v="0">Csak crossfader</button></div></div>' +
+    '<div class="srow"><span>Számonkénti játékidő</span><div id="amPlay"><button class="sb" data-v="auto">Stílus szerint</button><button class="sb" data-v="120">2 perc</button><button class="sb" data-v="165">2:45</button><button class="sb" data-v="240">4 perc</button><button class="sb" data-v="end">Végéig</button></div></div>' +
+    '<div class="srow"><span>AI effektek</span><div id="amFxL"><button class="sb" data-v="off">Ki</button><button class="sb" data-v="mid">Mérsékelt</button><button class="sb" data-v="high">Sok</button></div><span id="amFx" class="hintl" style="margin-left:8px"></span></div>' +
     '<div class="srow"><span>Zenék forrása</span><div id="amSrc"><button class="sb" data-v="list">Aktuális lista</button><button class="sb" data-v="all">Lista + minden elemzett</button></div></div>' +
     '<h3 id="aiRecT" class="aiH">Ajánlott következő számok</h3><div id="aiRec"></div>' +
     '<h3 class="aiH">🎤 Hangparancsok (példák)</h3><p class="aiHelp">„<b>B deck indul</b>” · „<b>A stop</b>” · „<b>sync B</b>” · „<b>automix be</b>” · „<b>keverj át 32 ütem</b>” · „<b>ének ki</b>” / „<b>dob vissza</b>” · „<b>acapella</b>” · „<b>instrumentális</b>” · „<b>loop 8</b>” · „<b>echo be</b>” · „<b>felvétel indul</b>” · „<b>hangosabb</b>” · „<b>mi illik ide?</b>” · „<b>következőt töltsd be</b>” · „<b>Svetec automix</b>” · „<b>Kobosil stílus</b>” · „<b>analizátor</b>”</p>' +
@@ -443,10 +520,10 @@ var AI = (function () {
   }
   $$('#amOn [data-v]').forEach(function (b) { b.addEventListener('click', function () { setAutomix(b.getAttribute('data-v') === '1'); }); });
   group('amBeats', 'beats', function (v) { return v === 'auto' ? 'auto' : Number(v); });
-  $$('#amStyle [data-v]').forEach(function (b) { b.addEventListener('click', function () { setStyle(b.getAttribute('data-v')); renderRec(); }); }); group('amEq', 'eq', String); group('amKt', 'ktech', function (v) { return v; }, function () { AM.planT = null; }); group('amSrc', 'src', String, renderRec);
+  $$('#amStyle [data-v]').forEach(function (b) { b.addEventListener('click', function () { setStyle(b.getAttribute('data-v')); renderRec(); }); }); group('amEq', 'eq', String); group('amPlay', 'play', String, function () { AM.planT = null; }); group('amFxL', 'fx', String, function () { if (S.fx === 'off') cancelFx(); }); group('amKt', 'ktech', function (v) { return v; }, function () { AM.planT = null; }); group('amSrc', 'src', String, renderRec);
   function syncSheet() {
     var mark = function (id, v) { $$('#' + id + ' [data-v]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-v') === String(v)); }); };
-    mark('amOn', AM.on ? '1' : '0'); mark('amBeats', S.beats); mark('amStyle', S.style); mark('amKt', S.ktech || 'layer'); var kr = $('#amKtRow'); if (kr) kr.style.display = S.style === 'kobosil' ? '' : 'none';
+    mark('amOn', AM.on ? '1' : '0'); mark('amBeats', S.beats); mark('amStyle', S.style); mark('amPlay', S.play); mark('amFxL', S.fx); mark('amKt', S.ktech || 'layer'); var kr = $('#amKtRow'); if (kr) kr.style.display = S.style === 'kobosil' ? '' : 'none';
     var ds = $('#amDesc'); if (ds) ds.textContent = style().desc; mark('amEq', S.eq); mark('amSrc', S.src);
     var vb = $('#aiVoice'); if (vb) { vb.textContent = V.busy ? '■ Figyelek…' : '🎤 Hangparancs'; vb.classList.toggle('on', V.busy); }
     status(AM.lastMsg || (AM.on ? 'Automix bekapcsolva' : 'Automix kikapcsolva'));

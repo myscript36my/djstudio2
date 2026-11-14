@@ -57,6 +57,29 @@ Hosszú rétegzés lépései (ütemben, 32 ütemes keverésnél):
 
 Az „Átmenet hossza” gombok (4/8/16/32/64 **ütem**) felülírják a stílus alaphosszát. Hangparancs: „schranz stílus”, „rétegzés”, „vegyes”, „basszusvágás”, „loop roll”, „echo kidobás”, „szűrő slam”.
 
+## ⏱ Mikor vált számot az MI (mint egy profi set)
+
+Nem várja meg a szám végét: kb. **2:45** után (Schranz / Kobosil; Svetec 2:30, klasszikus 3:30), **az első drop után**, a következő **természetes kijáratnál** – break, groove-szakasz vagy outro – frázisvonalon kezdi a keverést. Ha a szám nem ad ilyen pontot, a megadott játékidő után a következő frázison. Beállítás: 🤖 MI → **Számonkénti játékidő**: Stílus szerint / 2 perc / 2:45 / 4 perc / Végéig.
+
+## 🎛 AI effektek a számok közben
+
+🤖 MI → **AI effektek**: Ki / Mérsékelt / Sok. A szám szerkezetéből egy ütemmel előre tervez, és a hangmotor saját órájára időzít, így ütésre pontos akkor is, ha a felület épp terhelt.
+
+| Hol | Mit csinál | Mérsékelt | Sok |
+|---|---|---|---|
+| Drop előtt | **Felhúzás**: HPF emelkedik, a dropra nyit | 2 ütem, 10 → 350 Hz | 4 ütem, 10 → 600 Hz |
+| Drop előtt | **Kiállás**: basszus ki az utolsó 2 ütésre, a drop 1-esére vissza | ✓ | ✓ |
+| Breakbe lépéskor | **Echo kidobás**: ECHO ¾ ütés az utolsó ütésen, a farok a breakbe cseng | ✓ | ✓ |
+| Hosszú drop / groove | **Kiállás** frázisvégen (basszus ki 1–2 ütésre) | 16 ütemenként, 1 ütés | 8 ütemenként, 2 ütés, felváltva **echo dobással** (½ ütés) |
+
+Keverés közben és az utolsó 8 ütemben a keverés előtt nem effektez; ha te kapcsolsz be effektet vagy kilövöd a basszust, nem nyúl bele; ha tekersz vagy megállítasz, azonnal mindent visszaállít.
+
+## ⚙ Akadásmentesség
+
+- **Hang-puffer** (Beállítások): *Stabil* (alap) – nagyobb hangpuffer, nincs kiesés telefonon letöltés, elemzés és animáció közben; *Alacsony késleltetés* – scratch-hez. Újraindítás után lép életbe.
+- Az elemzés a Rust magban, háttérszálon fut; a csúcs-/clip-mérés kis szeletekben, hogy a felület ne akadjon meg.
+- Az AI effektek és a keverési görbék a hangmotor időzítésére vannak ütemezve, nem a felület időzítőjére.
+
 ## 📐 Grid-kezelő (📐 gomb a felső sávban)
 
 Külön képernyő az összes elemzett szám gridjéhez, két automatikus listával:
