@@ -35,7 +35,7 @@ csak az appon belül, offline gyorsítótárként érhető el – ugyanúgy, min
    - Ha a `.github` mappa nem látszik (rejtett), lásd lent az „Ha nincs Actions” részt.
 5. Kattints fent az **Actions** fülre. A „DJ Studio APK” már fut (kb. 4–6 perc).
 6. Ha zöld pipa lett, kattints rá, és lent az **Artifacts** résznél töltsd le a
-   **DJStudio-APK** fájlt. Ebben van a `DJStudio-2.0.apk`.
+   **DJStudio-2.0-APK** fájlt. Ebben van a `DJStudio-2.0.apk`.
 
 **Ha nincs Actions:** Actions fül → **set up a workflow yourself** → másold be a
 `.github/workflows/build.yml` tartalmát → **Commit changes**.
