@@ -4,9 +4,9 @@
  * SoundCloud tracks stay raw API objects (no `src`) so the existing SC code keeps working. */
 var Sources = (function () {
   var APP = 'DJStudio';
-  var NAMES = { sc: 'SoundCloud', au: 'Audius', ia: 'Archive.org', ja: 'Jamendo', url: 'Link', off: 'Offline' };
+  var NAMES = { sc: 'SoundCloud', au: 'Audius', ov: 'Openverse', ia: 'Archive.org', ja: 'Jamendo', url: 'Link', off: 'Offline' };
 
-  function getJSON(u) { return fetch(u).then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.json(); }); }
+  function getJSON(u) { return NET.fetch(u).then(function (r) { if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; } return r.json(); }); }
   function enc(s) { return encodeURIComponent(s); }
 
   /* ---------- key helpers ---------- */
@@ -35,7 +35,7 @@ var Sources = (function () {
   function info(t) {
     if (t.local) return { id: t.id, title: t.title, artist: 'Saját zene', dur: 0, src: 'local' };
     if (!t.src) return { id: 'sc' + t.id, title: t.title, artist: t.user ? t.user.username : '', dur: (t.full_duration || t.duration || 0) / 1000, art: t.artwork_url ? t.artwork_url.replace('-large', '-t67x67') : '', artBig: t.artwork_url ? t.artwork_url.replace('-large', '-t500x500') : '', genre: t.genre, src: 'sc', exportable: !!t.downloadable, link: t.permalink_url };
-    return { id: idOf(t), title: t.title, artist: t.artist || '', dur: t.dur || 0, art: t.art, artBig: t.artBig || t.art, genre: t.genre, src: t.src, exportable: !!t.exportable, link: t.link, album: !!t.album, bpm: t.bpm, key: t.key, camelot: t.camelot };
+    return { id: idOf(t), title: t.title, artist: t.artist || '', dur: t.dur || 0, art: t.art, artBig: t.artBig || t.art, genre: t.genre, src: t.src, exportable: !!t.exportable, link: t.link, license: t.license || '', album: !!t.album, bpm: t.bpm, key: t.key, camelot: t.camelot };
   }
   /* small copy of a track that is safe to keep in localStorage / IndexedDB */
   function slim(t) {
@@ -45,7 +45,7 @@ var Sources = (function () {
 
   /* ---------- fetch with progress ---------- */
   function fetchProgress(u, onP) {
-    return fetch(u).then(function (r) {
+    return NET.fetch(u).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       var total = +r.headers.get('content-length') || 0, mime = (r.headers.get('content-type') || '').split(';')[0];
       if (!r.body || !r.body.getReader || !total) return r.arrayBuffer().then(function (ab) { if (onP) onP(1); return { data: ab, mime: mime }; });
@@ -122,6 +122,15 @@ var Sources = (function () {
       url: x.audio, dl: x.audiodownload, exportable: !!x.audiodownload_allowed, link: x.shareurl || '' };
   }
 
+  /* ---------- Openverse (Creative Commons music from Jamendo, Freesound, ccMixter, Wikimedia… – no key) ---------- */
+  function ovTrack(x) {
+    if (!x || !x.url) return null;
+    var lic = (x.license || '').toLowerCase();
+    return { src: 'ov', id: x.id, title: x.title || 'Névtelen', artist: x.creator || x.source || '', art: x.thumbnail || (x.audio_set && x.audio_set.thumbnail) || '',
+      dur: (x.duration || 0) / 1000, genre: (x.genres || [])[0] || '', url: x.url, exportable: true,
+      license: lic === 'cc0' || lic === 'pdm' ? lic.toUpperCase() : 'CC ' + lic.toUpperCase() + (x.license_version ? ' ' + x.license_version : ''), link: x.foreign_landing_url || '' };
+  }
+
   /* ---------- per-source paged search ---------- */
   var DUR = { any: [0, 1e9], short: [0, 120], track: [120, 600], long: [600, 1e9] };
   function scSearchPath(q, o) {
@@ -142,6 +151,11 @@ var Sources = (function () {
       if (o.downloadable) p += '&only_downloadable=true';
       if (o.bpmMin) p += '&bpm_min=' + o.bpmMin; if (o.bpmMax) p += '&bpm_max=' + o.bpmMax;
       return au(p).then(function (d) { var it = auList(d); st.au = off + 30; return { items: it, more: it.length >= 20 }; });
+    },
+    ov: function (q, st, o) {
+      var pg = st.ov || 1, u = 'https://api.openverse.org/v1/audio/?q=' + enc(q + (o.genre ? ' ' + o.genre : '')) + '&page_size=20&page=' + pg + '&category=music';
+      if (o.dur === 'short') u += '&length=short'; else if (o.dur === 'track') u += '&length=medium'; else if (o.dur === 'long') u += '&length=long';
+      return getJSON(u).then(function (d) { var it = (d.results || []).map(ovTrack).filter(Boolean); st.ov = pg + 1; return { items: it, more: pg < (d.page_count || 1) && pg < 12 }; });
     },
     ia: function (q, st, o) {
       var pg = st.ia || 1, qq = '(' + q + ')' + (o.genre ? ' AND subject:(' + o.genre + ')' : '') + ' AND mediatype:(audio)';
@@ -230,6 +244,22 @@ var Sources = (function () {
     return combined(f, {});
   }
 
+  /* connection test for every source: Promise<[{name, ok, ms, err}]> */
+  function diag() {
+    function t(name, fn) {
+      var t0 = Date.now();
+      return fn().then(function (n) { return { name: name, ok: true, ms: Date.now() - t0, n: n }; }, function (e) { return { name: name, ok: false, ms: Date.now() - t0, err: e && e.message ? e.message : String(e) }; });
+    }
+    var tests = [
+      t('SoundCloud', function () { return SC.ensureCid(true).then(function () { return SC.api('/search/tracks?q=house&limit=1'); }).then(function (d) { return (d.collection || []).length; }); }),
+      t('Audius', function () { auHost = null; return au('/tracks/search?query=house&limit=1').then(function (d) { return auList(d).length; }); }),
+      t('Openverse', function () { return getJSON('https://api.openverse.org/v1/audio/?q=house&page_size=1').then(function (d) { return (d.results || []).length; }); }),
+      t('Archive.org', function () { return getJSON('https://archive.org/advancedsearch.php?q=house+AND+mediatype%3Aaudio&fl[]=identifier&rows=1&output=json').then(function (d) { return d.response.docs.length; }); })
+    ];
+    if (jaKey()) tests.push(t('Jamendo', function () { return getJSON('https://api.jamendo.com/v3.0/tracks/?client_id=' + enc(jaKey()) + '&format=json&limit=1').then(function (d) { if (d.headers && d.headers.status === 'failed') throw new Error(d.headers.error_message); return (d.results || []).length; }); }));
+    return Promise.all(tests);
+  }
+
   /* SoundCloud search suggestions */
   function suggest(q) {
     if (!q || q.length < 2) return Promise.resolve([]);
@@ -259,7 +289,7 @@ var Sources = (function () {
   function resolve(raw) {
     var u = raw.trim(); if (!/^https?:/i.test(u)) u = 'https://' + u;
     if (/on\.soundcloud\.com|soundcloud\.app\.goo\.gl/i.test(u)) {
-      return fetch(u).then(function (r) {
+      return NET.fetch(u).then(function (r) {
         if (r.url && !/on\.soundcloud\.com|goo\.gl/.test(r.url)) return r.url;
         return r.text().then(function (h) { var m = h.match(/https:\/\/soundcloud\.com\/[\w-]+(\/[\w-]+)*(\/sets\/[\w-]+)?/); if (!m) throw new Error('A rövid link nem oldható fel'); return m[0]; });
       }).then(function (full) { return scResolve(full.split('?')[0]); });
@@ -323,6 +353,6 @@ var Sources = (function () {
   return {
     NAMES: NAMES, GENRES: GENRES, idOf: idOf, info: info, slim: slim, parseKey: parseKey, sniff: sniff,
     search: search, trending: trending, related: related, suggest: suggest, isLink: isLink, resolve: resolve,
-    album: iaTracks, download: download, previewUrl: previewUrl, combined: combined, hasJamendo: function () { return !!jaKey(); }
+    album: iaTracks, download: download, previewUrl: previewUrl, combined: combined, diag: diag, hasJamendo: function () { return !!jaKey(); }
   };
 })();

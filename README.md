@@ -6,7 +6,10 @@ felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
 
 ## Zenekereső és letöltő (3.0)
 
-- **Egyszerre több forrásban keres:** SoundCloud, Audius, Archive.org, Jamendo (ez utóbbihoz ingyenes
+- **Natív hálózat:** minden kérés az app Java-rétegén megy át (asztali böngészőként), így a SoundCloud
+  és a többi szolgáltatás akkor is elérhető, ha a telefonos WebView-t letiltanák. ⚙ → 🔌 Kapcsolat teszt.
+- **Egyszerre több forrásban keres:** SoundCloud, Audius, Openverse (Creative Commons zenék a Jamendóról,
+  ccMixterről, Freesoundról – kulcs nélkül, ingyen letölthető), Archive.org, Jamendo (ez utóbbihoz ingyenes
   client ID kell: devportal.jamendo.com → ⚙ Beállítások). A források a kereső alatti gombokkal kapcsolhatók.
 - **Javaslatok és előzmények** gépelés közben.
 - **Szűrők:** hossz (szám / mix), műfaj, BPM-tartomány, sorrend (relevancia / népszerű / legújabb), csak letölthető.
@@ -22,7 +25,7 @@ felvétel és Pioneer DDJ-1000 támogatás (USB-OTG kábellel).
   Camelot és borító – Rekordbox/Serato is felismeri. A fájlnévbe is beírható a BPM és a hangnem.
 
 **Jogi megjegyzés:** fájlként csak olyan szám menthető, amelynek a letöltését a szerző engedélyezte
-(Audius „downloadable”, SoundCloud letöltés gomb, Jamendo, Archive.org, saját link). Minden más szám
+(Audius „downloadable”, SoundCloud letöltés gomb, Openverse/Creative Commons, Jamendo, Archive.org, saját link). Minden más szám
 csak az appon belül, offline gyorsítótárként érhető el – ugyanúgy, mint a streamingszolgáltatásoknál.
 
 ## APK készítése GitHubon (nem kell semmit telepíteni)

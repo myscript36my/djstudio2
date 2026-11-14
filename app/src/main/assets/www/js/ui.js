@@ -413,7 +413,7 @@ var UI = (function () {
   function setInfo(s) { $('#libInfo').textContent = s || ''; }
   function camNum(c) { return c ? parseInt(c, 10) * 2 + (c.slice(-1) === 'B') : 99; }
   function bpmDist(a, b) { return Math.min(Math.abs(a - b), Math.abs(a * 2 - b), Math.abs(a / 2 - b)); }
-  var SRC_L = { sc: 'SC', au: 'AUDIUS', ia: 'ARCHIVE', ja: 'JAMENDO', url: 'LINK', local: 'SAJÁT' };
+  var SRC_L = { sc: 'SC', au: 'AUDIUS', ov: 'OPENVERSE', ia: 'ARCHIVE', ja: 'JAMENDO', url: 'LINK', local: 'SAJÁT' };
   function dlBtn(id) {
     var s = DL.stateOf(id), j = null;
     if (s === 'have') return ['✓', 'have'];
@@ -452,7 +452,7 @@ var UI = (function () {
         btns += LET.map(function (l, d) { return '<button class="ld" data-d="' + d + '" style="color:' + COL[d] + '">' + l + '</button>'; }).join('');
       }
       r.innerHTML = (m.art ? '<img loading="lazy" src="' + esc(m.art) + '" onerror="this.style.visibility=\'hidden\'">' : '<div class="ph"></div>') +
-        '<span class="c1"><div><span class="dotw"></span>' + esc(m.title) + '</div><div class="a"><span class="src ' + m.src + '">' + (SRC_L[m.src] || '') + '</span>' + (rec ? '<span class="offm">⬇ </span>' : '') + esc(m.artist) + (m.genre ? ' · ' + esc(m.genre) : '') + (rec && rec.size ? ' · ' + (rec.size / 1048576).toFixed(1) + ' MB' : '') + '</div></span>' +
+        '<span class="c1"><div><span class="dotw"></span>' + esc(m.title) + '</div><div class="a"><span class="src ' + m.src + '">' + (SRC_L[m.src] || '') + '</span>' + (rec ? '<span class="offm">⬇ </span>' : '') + esc(m.artist) + (m.genre ? ' · ' + esc(m.genre) : '') + (m.license ? ' · <span class="lic">' + esc(m.license) + '</span>' : '') + (rec && rec.size ? ' · ' + (rec.size / 1048576).toFixed(1) + ' MB' : '') + '</div></span>' +
         '<span class="c2">' + (a && a.bpm ? (a.bpm % 1 ? a.bpm.toFixed(1) : a.bpm) : '') + '</span><span class="c3' + (a && a.est ? ' est' : '') + '">' + (a && a.camelot ? a.camelot + ' ' + (a.key || '') : '') + '</span><span class="c4">' + (m.dur ? fmt(m.dur) : '') + '</span>' + btns;
       frag.appendChild(r);
     }
@@ -493,7 +493,7 @@ var UI = (function () {
   });
 
   /* --- sources, filters --- */
-  var srcOn = store('srcOn') || { sc: true, au: true, ia: false, ja: false };
+  var srcOn = store('srcOn') || { sc: true, au: true, ov: true, ia: false, ja: false }; if (srcOn.ov == null) srcOn.ov = true;
   var F = store('filters') || {}; ['dur', 'genre', 'bpmMin', 'bpmMax', 'sort'].forEach(function (k) { if (F[k] == null) F[k] = { dur: 'any', sort: 'relevant' }[k] || ''; });
   function syncChips() { $$('#srcChips .chip').forEach(function (c) { c.classList.toggle('on', !!srcOn[c.getAttribute('data-src')]); }); }
   $$('#srcChips .chip').forEach(function (c) {
@@ -722,6 +722,14 @@ var UI = (function () {
   $('#offClear').onclick = function () {
     var b = this; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Biztos? Koppints újra'; setTimeout(function () { b.classList.remove('sure'); b.textContent = 'Összes törlése'; }, 3000); return; }
     Promise.all(Offline.list().map(function (r) { return Offline.del(r.id); })).then(function () { updStor(); toast('Offline könyvtár törölve'); b.classList.remove('sure'); b.textContent = 'Összes törlése'; });
+  };
+  $('#netTest').onclick = function () {
+    var out = $('#netRes'); out.innerHTML = 'Tesztelés…';
+    Sources.diag().then(function (rs) {
+      out.innerHTML = '<span class="' + (NET.proxied ? 'ok' : '') + '">Natív hálózat: ' + (NET.proxied ? 'be' : 'ki (böngésző)') + '</span>' + rs.map(function (r) {
+        return '<span class="' + (r.ok ? 'ok' : 'bad') + '">' + (r.ok ? '✓ ' : '✗ ') + esc(r.name) + ' ' + (r.ok ? r.ms + ' ms' : esc(r.err)) + '</span>';
+      }).join('');
+    });
   };
   syncChips(); syncFilters();
   Offline.ready.then(function () { if (isOpen('lib')) renderLibMarks(); });
