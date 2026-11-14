@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "DJStudio"
-include ':app'
+include ':app', ':zenekereso'

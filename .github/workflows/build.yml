@@ -26,18 +26,27 @@ jobs:
       - name: Build release APK
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk DJStudio-2.0.apk
+      - name: Rename APKs
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk DJStudio.apk
+          cp zenekereso/build/outputs/apk/release/zenekereso-release.apk Zene-Kereso.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DJStudio-2.0-APK
-          path: DJStudio-2.0.apk
+          name: Zene-Kereso-APK
+          path: Zene-Kereso.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DJStudio-APK
+          path: DJStudio.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: djstudio-build-${{ github.run_number }}
-          name: DJ Studio Build ${{ github.run_number }}
-          files: DJStudio-2.0.apk
+          tag_name: build-${{ github.run_number }}
+          name: Zene Kereső + DJ Studio – build ${{ github.run_number }}
+          files: |
+            Zene-Kereso.apk
+            DJStudio.apk
           make_latest: true
