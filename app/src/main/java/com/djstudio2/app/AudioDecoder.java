@@ -27,6 +27,8 @@ final class AudioDecoder extends Thread {
 
     volatile boolean quit;
     final String description;
+    private volatile float speed = 1f;
+    private float appliedSpeed = 1f;
 
     private AudioTrack track;
     private boolean trackPlaying;
@@ -77,6 +79,20 @@ final class AudioDecoder extends Thread {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
         trackPlaying = false;
+        appliedSpeed = 1f;
+    }
+
+    void setSpeed(float s) {
+        speed = s;
+    }
+
+    private void applySpeed() {
+        float s = speed;
+        if (s == appliedSpeed) return;
+        appliedSpeed = s;
+        try {
+            track.setPlaybackParams(new android.media.PlaybackParams().setSpeed(s).setPitch(1f));
+        } catch (Exception ignored) { }
     }
 
     void requestSeek(long us) {
@@ -99,6 +115,7 @@ final class AudioDecoder extends Thread {
 
     private void loop() {
         while (!quit) {
+            applySpeed();
             long s = seekReq.getAndSet(-1);
             if (s >= 0) {
                 if (trackPlaying) { track.pause(); trackPlaying = false; }

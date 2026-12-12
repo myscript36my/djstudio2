@@ -141,6 +141,7 @@ final class Player implements VideoDecoder.Owner {
             try {
                 audio = new AudioDecoder(ctx, uri, audioIndex, clock);
                 audioInfo = audio.description;
+                audio.setSpeed(clock.speed());
                 audio.start();
             } catch (Exception e) {
                 audio = null;
@@ -234,6 +235,17 @@ final class Player implements VideoDecoder.Owner {
 
     void pause() {
         clock.pause();
+    }
+
+    /** Lejátszási sebesség (0.25× lassítás … 2×). */
+    void setSpeed(float s) {
+        clock.setSpeed(s);
+        AudioDecoder a = audio;
+        if (a != null) a.setSpeed(s);
+    }
+
+    float speed() {
+        return clock.speed();
     }
 
     void seekTo(long us) {

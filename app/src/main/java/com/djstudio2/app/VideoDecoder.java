@@ -71,8 +71,10 @@ final class VideoDecoder extends Thread {
                 : MediaCodec.createDecoderByType(mime);
         try {
             // Valós idejű prioritás + várható képkockasebesség: a dekóder teljes órajelen fut.
+            // Csúcskategóriás dekóder: kétszeres tartalék sebességgel dekódol előre, így
+            // a két lencse 8K/60 kockái is mindig időben készen állnak.
             fmt.setInteger(MediaFormat.KEY_PRIORITY, 0);
-            if (fps > 0) fmt.setFloat(MediaFormat.KEY_OPERATING_RATE, fps);
+            fmt.setFloat(MediaFormat.KEY_OPERATING_RATE, Math.max(fps > 0 ? fps * 2f : 120f, 120f));
             c.configure(fmt, surface, null, 0);
         } catch (Exception e) {
             c.reset();
@@ -91,6 +93,9 @@ final class VideoDecoder extends Thread {
 
     @Override
     public void run() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (Exception ignored) { }
         try {
             loop();
         } catch (Throwable t) {

@@ -2,34 +2,52 @@ package com.djstudio2.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.net.Uri;
 import android.opengl.GLSurfaceView;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.Surface;
+import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
 
-public class MainActivity extends Activity implements Player.Listener {
+public class MainActivity extends Activity implements Player.Listener, SensorEventListener {
 
     private static final int REQ_OPEN = 1;
     private static final String[] MODE_NAMES = {
@@ -38,6 +56,7 @@ public class MainActivity extends Activity implements Player.Listener {
             "Dupla fisheye – egymás mellett",
             "Lapos / nyers kép"
     };
+    private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f};
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private GLSurfaceView glView;
@@ -51,26 +70,49 @@ public class MainActivity extends Activity implements Player.Listener {
     private long pendingStartUs;
 
     private View topBar, bottomBar;
-    private TextView playBtn, timeText, durText, infoText, hintText, modeBtn;
+    private TextView playBtn, timeText, durText, infoText, hintText, modeBtn, gyroBtn, speedBtn, aaBtn;
     private SeekBar seekBar;
     private boolean userSeeking;
+    private long lastScrubMs;
     private boolean showInfo;
     private SharedPreferences prefs;
+
+    private float refreshHz = 60f;
+    private SensorManager sensors;
+    private Sensor rotSensor;
+    private final float[] rotIn = new float[9];
+    private boolean recenter;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
         prefs = getSharedPreferences("lens", MODE_PRIVATE);
+        sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
+        if (sensors != null) {
+            rotSensor = sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
+            if (rotSensor == null) rotSensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        }
 
-        renderer = new PanoRenderer(s -> ui.post(() -> onSurfacesReady(s)));
+        renderer = new PanoRenderer(this, s -> ui.post(() -> onSurfacesReady(s)));
         loadLensPrefs();
+        renderer.supersample = prefs.getBoolean("aa", true);
+        selectHighestRefreshRate();
 
         glView = new GLSurfaceView(this);
         glView.setEGLContextClientVersion(2);
         glView.setPreserveEGLContextOnPause(true);
         glView.setRenderer(renderer);
         glView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        glView.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder h) { requestSurfaceFrameRate(h.getSurface()); }
+            @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int hh) { requestSurfaceFrameRate(h.getSurface()); }
+            @Override public void surfaceDestroyed(SurfaceHolder h) { }
+        });
         setupGestures();
 
         FrameLayout root = new FrameLayout(this);
@@ -107,6 +149,36 @@ public class MainActivity extends Activity implements Player.Listener {
         ui.post(ticker);
     }
 
+    // ---------- Kijelző: a legmagasabb frissítési frekvencia (pl. 120 Hz) ----------
+
+    private void selectHighestRefreshRate() {
+        Display d = getWindowManager().getDefaultDisplay();
+        refreshHz = d.getRefreshRate();
+        Display.Mode cur = d.getMode();
+        Display.Mode best = cur;
+        for (Display.Mode m : d.getSupportedModes()) {
+            if (m.getPhysicalWidth() == cur.getPhysicalWidth()
+                    && m.getPhysicalHeight() == cur.getPhysicalHeight()
+                    && m.getRefreshRate() > best.getRefreshRate()) {
+                best = m;
+            }
+        }
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.preferredDisplayModeId = best.getModeId();
+        lp.preferredRefreshRate = best.getRefreshRate();
+        getWindow().setAttributes(lp);
+        refreshHz = Math.max(refreshHz, best.getRefreshRate());
+        renderer.setTargetRefreshRate(refreshHz);
+    }
+
+    /** LTPO kijelzőnek jelezzük, hogy folyamatos, magas frekvenciájú képet adunk. */
+    private void requestSurfaceFrameRate(Surface s) {
+        if (Build.VERSION.SDK_INT < 30 || s == null || !s.isValid()) return;
+        try {
+            s.setFrameRate(refreshHz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        } catch (Exception ignored) { }
+    }
+
     // ---------- Felület ----------
 
     private View buildTopBar() {
@@ -114,18 +186,30 @@ public class MainActivity extends Activity implements Player.Listener {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(8), dp(8), dp(8), dp(8));
-        bar.setBackground(gradient(true));
         bar.addView(button("Megnyitás", v -> openPicker()));
         modeBtn = button("Mód", v -> chooseMode());
         bar.addView(modeBtn);
+        gyroBtn = button("Giroszkóp: ki", v -> toggleGyro());
+        bar.addView(gyroBtn);
+        speedBtn = button("1×", v -> chooseSpeed());
+        bar.addView(speedBtn);
+        bar.addView(button("Fotó", v -> snapshot()));
+        aaBtn = button("", v -> toggleAA());
+        updateAaBtn();
+        bar.addView(aaBtn);
         bar.addView(button("Lencse", v -> lensDialog()));
         bar.addView(button("Info", v -> {
             showInfo = !showInfo;
             infoText.setVisibility(showInfo ? View.VISIBLE : View.GONE);
         }));
         bar.addView(button("Nézet ⟲", v -> resetView()));
-        topBar = bar;
-        return bar;
+
+        HorizontalScrollView sv = new HorizontalScrollView(this);
+        sv.setHorizontalScrollBarEnabled(false);
+        sv.setBackground(gradient(true));
+        sv.addView(bar);
+        topBar = sv;
+        return sv;
     }
 
     private View buildBottomBar() {
@@ -150,7 +234,14 @@ public class MainActivity extends Activity implements Player.Listener {
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
-                if (fromUser) timeText.setText(fmt(p * 1000L));
+                if (!fromUser) return;
+                timeText.setText(fmt(p * 1000L));
+                // Élő tekerés: húzás közben is mutatja a képet (a gyors dekóder bírja).
+                long now = android.os.SystemClock.uptimeMillis();
+                if (player != null && now - lastScrubMs > 60) {
+                    lastScrubMs = now;
+                    player.seekTo(p * 1000L);
+                }
             }
             @Override public void onStartTrackingTouch(SeekBar s) { userSeeking = true; touchControls(); }
             @Override public void onStopTrackingTouch(SeekBar s) {
@@ -170,6 +261,7 @@ public class MainActivity extends Activity implements Player.Listener {
         b.setTextSize(15);
         b.setPadding(dp(12), dp(8), dp(12), dp(8));
         b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
         b.setOnClickListener(v -> { touchControls(); l.onClick(v); });
         return b;
     }
@@ -203,7 +295,9 @@ public class MainActivity extends Activity implements Player.Listener {
                 if (renderer.mode == PanoRenderer.MODE_FLAT) return false;
                 float degPerPx = renderer.fovDeg / Math.max(1, glView.getHeight());
                 renderer.yawDeg -= dx * degPerPx;
-                renderer.pitchDeg = clamp(renderer.pitchDeg - dy * degPerPx, -89f, 89f);
+                if (!renderer.gyro) {
+                    renderer.pitchDeg = clamp(renderer.pitchDeg - dy * degPerPx, -89f, 89f);
+                }
                 return true;
             }
 
@@ -222,7 +316,7 @@ public class MainActivity extends Activity implements Player.Listener {
         ScaleGestureDetector sd = new ScaleGestureDetector(this,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override public boolean onScale(ScaleGestureDetector d) {
-                        renderer.fovDeg = clamp(renderer.fovDeg / d.getScaleFactor(), 30f, 130f);
+                        renderer.fovDeg = clamp(renderer.fovDeg / d.getScaleFactor(), 20f, 140f);
                         return true;
                     }
                 });
@@ -238,9 +332,13 @@ public class MainActivity extends Activity implements Player.Listener {
     }
 
     private void resetView() {
-        renderer.yawDeg = 0;
         renderer.pitchDeg = 0;
         renderer.fovDeg = 90;
+        if (renderer.gyro) {
+            recenter = true;          // a következő érzékelő-adatnál előre fordítja a nézetet
+        } else {
+            renderer.yawDeg = 0;
+        }
     }
 
     private final Runnable hideControls = () -> {
@@ -256,6 +354,140 @@ public class MainActivity extends Activity implements Player.Listener {
         int vis = v ? View.VISIBLE : View.GONE;
         topBar.setVisibility(vis);
         bottomBar.setVisibility(vis);
+    }
+
+    // ---------- Giroszkóp ----------
+
+    private void toggleGyro() {
+        if (rotSensor == null) {
+            Toast.makeText(this, "Nincs forgásérzékelő a telefonban", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean on = !renderer.gyro;
+        if (on) {
+            recenter = true;
+            sensors.registerListener(this, rotSensor, SensorManager.SENSOR_DELAY_FASTEST);
+        } else {
+            sensors.unregisterListener(this);
+            renderer.gyro = false;
+            renderer.pitchDeg = 0;
+        }
+        gyroBtn.setText(on ? "Giroszkóp: be" : "Giroszkóp: ki");
+        gyroOn = on;
+    }
+
+    private boolean gyroOn;
+
+    @Override
+    public void onSensorChanged(SensorEvent e) {
+        SensorManager.getRotationMatrixFromVector(rotIn, e.values);
+        // A kijelző elforgatása (álló / fekvő) szerint átszámolva: képernyő-tengelyek a telefon tengelyeiben
+        int rot = getWindowManager().getDefaultDisplay().getRotation();
+        float[] m; // oszlopok: képernyő jobbra, képernyő fel (telefon-koordinátákban)
+        switch (rot) {
+            case Surface.ROTATION_90:  m = new float[]{0, -1, 0, 1, 0, 0}; break;
+            case Surface.ROTATION_180: m = new float[]{-1, 0, 0, 0, -1, 0}; break;
+            case Surface.ROTATION_270: m = new float[]{0, 1, 0, -1, 0, 0}; break;
+            default:                   m = new float[]{1, 0, 0, 0, 1, 0}; break;
+        }
+        float[] r = new float[9]; // képernyő -> világ (X kelet, Y észak, Z fel)
+        for (int row = 0; row < 3; row++) {
+            float a = rotIn[row * 3], b = rotIn[row * 3 + 1], c = rotIn[row * 3 + 2];
+            r[row * 3]     = a * m[0] + b * m[1] + c * m[2];
+            r[row * 3 + 1] = a * m[3] + b * m[4] + c * m[5];
+            r[row * 3 + 2] = c;
+        }
+        // világ -> panoráma (Y fel, előre = -Z): x = x, y = z, z = -y
+        float[] s = {
+                r[0], r[1], r[2],
+                r[6], r[7], r[8],
+                -r[3], -r[4], -r[5]};
+        if (recenter) {
+            recenter = false;
+            // előre néző irány: -(harmadik oszlop)
+            float fx = -s[2], fz = -s[8];
+            float heading = (float) Math.toDegrees(Math.atan2(-fx, -fz));
+            float keep = renderer.gyro ? 0f : renderer.yawDeg;
+            renderer.yawDeg = keep - heading;
+        }
+        renderer.sensorRot = s;
+        renderer.gyro = true;
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+
+    // ---------- Sebesség, élsimítás, pillanatkép ----------
+
+    private void chooseSpeed() {
+        String[] names = new String[SPEEDS.length];
+        int sel = 3;
+        float cur = player != null ? player.speed() : 1f;
+        for (int k = 0; k < SPEEDS.length; k++) {
+            names[k] = fmtSpeed(SPEEDS[k]) + (SPEEDS[k] < 1f ? "  (lassítás)" : "");
+            if (Math.abs(SPEEDS[k] - cur) < 0.01f) sel = k;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Lejátszási sebesség")
+                .setSingleChoiceItems(names, sel, (d, which) -> {
+                    setSpeed(SPEEDS[which]);
+                    d.dismiss();
+                })
+                .show();
+    }
+
+    private void setSpeed(float s) {
+        if (player != null) player.setSpeed(s);
+        speedBtn.setText(fmtSpeed(s));
+    }
+
+    private static String fmtSpeed(float s) {
+        return (s == (int) s ? String.valueOf((int) s) : String.valueOf(s)) + "×";
+    }
+
+    private void toggleAA() {
+        renderer.supersample = !renderer.supersample;
+        prefs.edit().putBoolean("aa", renderer.supersample).apply();
+        updateAaBtn();
+    }
+
+    private void updateAaBtn() {
+        if (aaBtn != null) aaBtn.setText(renderer.supersample ? "Élsimítás: 4×" : "Élsimítás: ki");
+    }
+
+    private void snapshot() {
+        renderer.requestSnapshot(bmp -> new Thread(() -> {
+            String name = "DJStudio2_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".png";
+            String where;
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+                    cv.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                    cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/DJStudio2");
+                    Uri u = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                    if (u == null) throw new Exception("nem hozható létre");
+                    try (OutputStream os = getContentResolver().openOutputStream(u)) {
+                        bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+                    }
+                    where = "Képek/DJStudio2/" + name;
+                } else {
+                    File dir = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+                    File f = new File(dir, name);
+                    try (OutputStream os = new FileOutputStream(f)) {
+                        bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+                    }
+                    where = f.getAbsolutePath();
+                }
+                String msg = "Mentve: " + where;
+                ui.post(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
+            } catch (Exception ex) {
+                String msg = "Nem sikerült menteni: " + ex.getMessage();
+                ui.post(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show());
+            } finally {
+                bmp.recycle();
+            }
+        }, "snapshot").start());
     }
 
     // ---------- Fájl és lejátszás ----------
@@ -313,6 +545,7 @@ public class MainActivity extends Activity implements Player.Listener {
         fileName = queryName(u);
         hintText.setText("Betöltés…\n" + fileName);
         hintText.setVisibility(View.VISIBLE);
+        speedBtn.setText("1×");
         player = new Player(this, u, surfaces, this);
         player.prepare(startUs, autoPlay);
     }
@@ -361,7 +594,7 @@ public class MainActivity extends Activity implements Player.Listener {
                     .setTitle("Figyelem: lehet, hogy akadni fog")
                     .setMessage(warn + "\nA lejátszó a lemaradó kockákat eldobja, hogy a kép és a hang " +
                             "szinkronban maradjon. Ha nagyon akad, próbáld ki a kamera .LRF (előnézeti) " +
-                            "fájlját, vagy vegyél fel 6K/30 fps-sel.")
+                            "fájlját.")
                     .setPositiveButton("Rendben", null)
                     .show();
         }
@@ -448,7 +681,13 @@ public class MainActivity extends Activity implements Player.Listener {
         }
         sb.append("Hang: ").append(p.audioInfo).append('\n');
         sb.append("Mód: ").append(MODE_NAMES[renderer.mode]).append('\n');
-        sb.append("Eldobott képkockák: ").append(p.droppedFrames());
+        sb.append("GPU: ").append(renderer.gpuName).append('\n');
+        sb.append(String.format(Locale.US, "Kijelző: %.0f Hz, rajzolás: %.0f fps, élsimítás: %s%n",
+                refreshHz, renderer.renderFps, renderer.supersample ? "4×" : "ki"));
+        sb.append("Sebesség: ").append(fmtSpeed(p.speed()))
+                .append(gyroOn ? ", giroszkóp" : "").append('\n');
+        sb.append("Eldobott képkockák: ").append(p.droppedFrames())
+                .append(", lencse-várakozás: ").append(renderer.lensSyncWaits);
         return sb.toString();
     }
 
@@ -527,7 +766,8 @@ public class MainActivity extends Activity implements Player.Listener {
                 .setView(sv)
                 .setPositiveButton("Kész", (d, w) -> saveLensPrefs())
                 .setNeutralButton("Alapértékek", (d, w) -> {
-                    prefs.edit().clear().apply();
+                    boolean aa = renderer.supersample;
+                    prefs.edit().clear().putBoolean("aa", aa).apply();
                     loadLensPrefs();
                 })
                 .setOnCancelListener(d -> saveLensPrefs())
@@ -554,11 +794,15 @@ public class MainActivity extends Activity implements Player.Listener {
     protected void onResume() {
         super.onResume();
         glView.onResume();
+        if (gyroOn && rotSensor != null) {
+            sensors.registerListener(this, rotSensor, SensorManager.SENSOR_DELAY_FASTEST);
+        }
     }
 
     @Override
     protected void onPause() {
         if (player != null) player.pause();
+        if (sensors != null) sensors.unregisterListener(this);
         glView.onPause();
         super.onPause();
     }
