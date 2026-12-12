@@ -785,6 +785,12 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
         }
         String title = fileName + " → " + FORMATS[fmtIdx].split(" – ")[0] + " " + s.width + "×" + s.height;
         saveEdit();
+        if (player != null) {
+            // a 8K-s dekóderek kellenek a renderelőnek: a lejátszó azonnal elengedi őket
+            resumePosUs = player.positionUs();
+            pausedForRender = true;
+            releasePlayer();
+        }
         RenderService.enqueue(this, title, currentUri, edit, lens, s);
         Toast.makeText(this, "Renderelés elindítva – a háttérben fut, értesítésben látod a haladást",
                 Toast.LENGTH_LONG).show();

@@ -96,6 +96,7 @@ final class Exporter {
     private boolean audioDone = true;
 
     private long inUs, outUs;
+    private float srcFps = 30;
 
     private final class Lens {
         MediaExtractor ex;
@@ -159,6 +160,7 @@ final class Exporter {
         long dur = pr.durationUs;
         inUs = Math.max(0, edit.inUs);
         outUs = edit.effectiveOut(dur);
+        if (pr.tracks.get(0).fps > 1) srcFps = pr.tracks.get(0).fps;
         if (outUs <= inUs) throw new IOException("Üres vágási tartomány");
 
         // kódoló
@@ -272,7 +274,8 @@ final class Exporter {
     private void loop() throws Exception {
         Stitch stitch = new Stitch();
         long frameDurOut = (long) (1_000_000.0 / s.fps);
-        long halfSrc = 8_000; // két lencse pts-e ennyin belül = ugyanaz a pillanat
+        // két lencse pts-e a képkocka-idő 60%-án belül = ugyanaz a pillanat
+        long halfSrc = (long) (0.6e6 / (srcFps > 1 ? srcFps : 30f));
         long nextOutUs = 0;
         float[] cam = new float[4];
         int seed = 0;
