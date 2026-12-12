@@ -62,7 +62,7 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
     private GLSurfaceView glView;
     private PanoRenderer renderer;
     private Surface[] surfaces;
-    private Player player;
+    private volatile Player player;
 
     private Uri currentUri;
     private String fileName = "";
@@ -70,6 +70,14 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
     private long pendingStartUs;
 
     private View topBar, bottomBar;
+    private LinearLayout editorPanel;
+    private TimelineView timeline;
+    private TextView editBtn, planetBtn;
+    private volatile boolean editing;
+    private EditState edit = new EditState();
+    private long durationUs;
+    private boolean pausedForRender;
+    private long resumePosUs;
     private TextView playBtn, timeText, durText, infoText, hintText, modeBtn, gyroBtn, speedBtn, aaBtn;
     private SeekBar seekBar;
     private boolean userSeeking;
@@ -101,6 +109,10 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
         renderer = new PanoRenderer(this, s -> ui.post(() -> onSurfacesReady(s)));
         loadLensPrefs();
         renderer.supersample = prefs.getBoolean("aa", true);
+        renderer.driver = out -> {
+            Player p = player;
+            return editing && p != null && p.isPlaying() && edit.sample(p.positionUs(), out);
+        };
         selectHighestRefreshRate();
 
         glView = new GLSurfaceView(this);
@@ -127,7 +139,15 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
         root.addView(hintText, new FrameLayout.LayoutParams(-1, -1));
 
         root.addView(buildTopBar(), new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
-        root.addView(buildBottomBar(), new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setBackground(gradient(false));
+        bottom.addView(buildEditorPanel(), new LinearLayout.LayoutParams(-1, -2));
+        View controls = buildBottomBar();
+        controls.setBackground(null);
+        bottom.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        bottomBar = bottom;
+        root.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         infoText = new TextView(this);
         infoText.setTextColor(Color.WHITE);
@@ -187,6 +207,9 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(8), dp(8), dp(8), dp(8));
         bar.addView(button("Megnyitás", v -> openPicker()));
+        editBtn = button("Szerkesztés", v -> toggleEditor());
+        bar.addView(editBtn);
+        bar.addView(button("Renderelések", v -> showRenders()));
         modeBtn = button("Mód", v -> chooseMode());
         bar.addView(modeBtn);
         gyroBtn = button("Giroszkóp: ki", v -> toggleGyro());
@@ -250,7 +273,6 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
                 touchControls();
             }
         });
-        bottomBar = bar;
         return bar;
     }
 
@@ -316,7 +338,7 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
         ScaleGestureDetector sd = new ScaleGestureDetector(this,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override public boolean onScale(ScaleGestureDetector d) {
-                        renderer.fovDeg = clamp(renderer.fovDeg / d.getScaleFactor(), 20f, 140f);
+                        renderer.fovDeg = clamp(renderer.fovDeg / d.getScaleFactor(), 20f, 170f);
                         return true;
                     }
                 });
@@ -334,6 +356,8 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
     private void resetView() {
         renderer.pitchDeg = 0;
         renderer.fovDeg = 90;
+        renderer.planet = 0;
+        if (planetBtn != null) planetBtn.setText("Kis bolygó");
         if (renderer.gyro) {
             recenter = true;          // a következő érzékelő-adatnál előre fordítja a nézetet
         } else {
@@ -342,7 +366,7 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
     }
 
     private final Runnable hideControls = () -> {
-        if (player != null && player.isPlaying()) setControlsVisible(false);
+        if (player != null && player.isPlaying() && !editing) setControlsVisible(false);
     };
 
     private void touchControls() {
@@ -490,6 +514,381 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
         }, "snapshot").start());
     }
 
+    // ---------- Szerkesztő ----------
+
+    private View buildEditorPanel() {
+        editorPanel = new LinearLayout(this);
+        editorPanel.setOrientation(LinearLayout.VERTICAL);
+        editorPanel.setPadding(dp(4), dp(4), dp(4), 0);
+        editorPanel.setVisibility(View.GONE);
+
+        timeline = new TimelineView(this);
+        timeline.setListener(new TimelineView.Listener() {
+            @Override public void onScrub(long us, boolean finished) {
+                if (player != null) player.seekTo(us);
+            }
+            @Override public void onTrimChanged(long inUs, long outUs, boolean finished) {
+                boolean inMoved = inUs != edit.inUs;
+                edit.inUs = inUs;
+                edit.outUs = outUs;
+                if (player != null) player.seekTo(inMoved ? inUs : outUs);
+                if (finished) saveEdit();
+            }
+        });
+        editorPanel.addView(timeline, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(button("◆ Kulcskocka", v -> addKey()));
+        row.addView(button("✕ Kulcskocka", v -> removeKey()));
+        row.addView(button("[ Kezdet", v -> setIn()));
+        row.addView(button("Vég ]", v -> setOut()));
+        planetBtn = button("Kis bolygó", v -> togglePlanet());
+        row.addView(planetBtn);
+        row.addView(button("Szín", v -> colorDialog()));
+        TextView render = button("▶ Renderelés", v -> renderDialog());
+        render.setTextColor(0xFF7FB3FF);
+        row.addView(render);
+        row.addView(button("Visszaállítás", v -> new AlertDialog.Builder(this)
+                .setTitle("Szerkesztés törlése")
+                .setMessage("Törlöd a vágást, a kulcskockákat és a színkorrekciót ennél a klipnél?")
+                .setPositiveButton("Törlés", (d, w) -> {
+                    edit.clear();
+                    renderer.grade = edit.grade;
+                    saveEdit();
+                })
+                .setNegativeButton("Mégse", null)
+                .show()));
+        HorizontalScrollView sv = new HorizontalScrollView(this);
+        sv.setHorizontalScrollBarEnabled(false);
+        sv.addView(row);
+        editorPanel.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        return editorPanel;
+    }
+
+    private void toggleEditor() {
+        if (player == null) {
+            Toast.makeText(this, "Előbb nyiss meg egy videót", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        editing = !editing;
+        editorPanel.setVisibility(editing ? View.VISIBLE : View.GONE);
+        editBtn.setText(editing ? "Szerkesztés ✓" : "Szerkesztés");
+        setControlsVisible(true);
+        if (editing && edit.keys().isEmpty()) {
+            Toast.makeText(this, "Állítsd be a nézetet, és tegyél le kulcskockákat (◆). " +
+                    "Lejátszáskor a kamera közöttük simán mozog.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void saveEdit() {
+        if (currentUri != null) prefs.edit().putString("edit:" + currentUri, edit.serialize()).apply();
+    }
+
+    private void addKey() {
+        if (player == null) return;
+        if (player.isPlaying()) player.pause();
+        long t = player.positionUs();
+        float yaw = renderer.gyro ? renderer.viewYaw : renderer.yawDeg;
+        float pitch = renderer.gyro ? renderer.viewPitch : renderer.pitchDeg;
+        edit.putKey(new EditState.Key(t, yaw, pitch, renderer.fovDeg, renderer.planet));
+        saveEdit();
+        Toast.makeText(this, "Kulcskocka: " + fmt(t) + "  (" + edit.keys().size() + " db)", Toast.LENGTH_SHORT).show();
+    }
+
+    private void removeKey() {
+        if (player == null) return;
+        if (edit.removeNearest(player.positionUs(), 1_000_000)) {
+            saveEdit();
+            Toast.makeText(this, "Kulcskocka törölve", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "Nincs kulcskocka a lejátszófej közelében", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void setIn() {
+        if (player == null) return;
+        long t = player.positionUs();
+        edit.inUs = Math.max(0, Math.min(t, edit.effectiveOut(durationUs) - 500_000));
+        saveEdit();
+    }
+
+    private void setOut() {
+        if (player == null) return;
+        long t = player.positionUs();
+        edit.outUs = Math.min(durationUs, Math.max(t, edit.inUs + 500_000));
+        saveEdit();
+    }
+
+    private void togglePlanet() {
+        boolean on = renderer.planet < 0.5f;
+        renderer.planet = on ? 1f : 0f;
+        if (!renderer.gyro) renderer.pitchDeg = on ? -90f : 0f;
+        renderer.fovDeg = on ? 150f : 90f;
+        planetBtn.setText(on ? "Kis bolygó ✓" : "Kis bolygó");
+    }
+
+    private void colorDialog() {
+        EditState.Grade g = edit.grade.copy();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(12), dp(20), dp(4));
+        Runnable apply = () -> renderer.grade = g.copy();
+        CheckBox log = new CheckBox(this);
+        log.setText("D-Log M → normál színek (közelítés)");
+        log.setChecked(g.logFix);
+        log.setOnCheckedChangeListener((b, c) -> { g.logFix = c; apply.run(); });
+        box.addView(log);
+        addSlider(box, "Expozíció", -2, 2, 0.05f, g.exposure, " EV", v -> { g.exposure = v; apply.run(); });
+        addSlider(box, "Kontraszt", -1, 1, 0.02f, g.contrast, "", v -> { g.contrast = v; apply.run(); });
+        addSlider(box, "Telítettség", -1, 1, 0.02f, g.saturation, "", v -> { g.saturation = v; apply.run(); });
+        addSlider(box, "Színhőmérséklet", -1, 1, 0.02f, g.temperature, "", v -> { g.temperature = v; apply.run(); });
+        addSlider(box, "Árnyalat (zöld–bíbor)", -1, 1, 0.02f, g.tint, "", v -> { g.tint = v; apply.run(); });
+        addSlider(box, "Árnyékok", -1, 1, 0.02f, g.shadows, "", v -> { g.shadows = v; apply.run(); });
+        addSlider(box, "Csúcsfények", -1, 1, 0.02f, g.highlights, "", v -> { g.highlights = v; apply.run(); });
+        addSlider(box, "Vignetta", 0, 1, 0.02f, g.vignette, "", v -> { g.vignette = v; apply.run(); });
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        EditState.Grade before = edit.grade;
+        new AlertDialog.Builder(this)
+                .setTitle("Színkorrekció")
+                .setView(sv)
+                .setPositiveButton("Kész", (d, w) -> {
+                    edit.grade = g.copy();
+                    renderer.grade = edit.grade;
+                    saveEdit();
+                })
+                .setNeutralButton("Alaphelyzet", (d, w) -> {
+                    edit.grade = new EditState.Grade();
+                    renderer.grade = edit.grade;
+                    saveEdit();
+                })
+                .setNegativeButton("Mégse", (d, w) -> renderer.grade = before)
+                .setOnCancelListener(d -> renderer.grade = before)
+                .show();
+    }
+
+    // ---------- Renderelés ----------
+
+    private static final String[] FORMATS = {
+            "Lapos 16:9 – 1920×1080 (Full HD)",
+            "Lapos 16:9 – 3840×2160 (4K)",
+            "Álló 9:16 – 1080×1920 (Reels, TikTok, Shorts)",
+            "Álló 9:16 – 2160×3840 (4K álló)",
+            "360° – 5760×2880 (5.7K, YouTube 360)",
+            "360° – 7680×3840 (8K)"};
+    private static final int[][] DIMS = {
+            {1920, 1080, 20}, {3840, 2160, 60}, {1080, 1920, 20}, {2160, 3840, 60}, {5760, 2880, 100}, {7680, 3840, 160}};
+    private static final String[] FPS_NAMES = {"24 fps", "30 fps", "60 fps"};
+    private static final float[] FPS = {24, 30, 60};
+    private static final String[] SPEED_NAMES = {"1× (hanggal)", "0.5× lassítás", "0.25× lassítás", "2× gyorsítás"};
+    private static final float[] SPEED_VALUES = {1f, 0.5f, 0.25f, 2f};
+
+    private android.widget.RadioGroup radios(LinearLayout parent, String title, String[] items, int sel) {
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(15);
+        t.setPadding(0, dp(10), 0, dp(2));
+        parent.addView(t);
+        android.widget.RadioGroup g = new android.widget.RadioGroup(this);
+        for (int i = 0; i < items.length; i++) {
+            android.widget.RadioButton b = new android.widget.RadioButton(this);
+            b.setText(items[i]);
+            b.setId(1000 + i);
+            g.addView(b);
+        }
+        g.check(1000 + sel);
+        parent.addView(g);
+        return g;
+    }
+
+    private static int sel(android.widget.RadioGroup g) {
+        return Math.max(0, g.getCheckedRadioButtonId() - 1000);
+    }
+
+    private void renderDialog() {
+        if (player == null || currentUri == null) return;
+        if (player.isPlaying()) player.pause();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(4), dp(20), dp(4));
+        TextView info = new TextView(this);
+        long len = edit.effectiveOut(durationUs) - edit.inUs;
+        info.setText("Tartomány: " + fmt(edit.inUs) + " – " + fmt(edit.effectiveOut(durationUs))
+                + " (" + fmt(len) + "), " + edit.keys().size() + " kulcskocka"
+                + (edit.keys().isEmpty() ? " – a mostani nézettel renderel" : ""));
+        box.addView(info);
+        android.widget.RadioGroup fmtG = radios(box, "Formátum", FORMATS, prefs.getInt("r_fmt", 2));
+        android.widget.RadioGroup fpsG = radios(box, "Képkocka", FPS_NAMES, prefs.getInt("r_fps", 1));
+        android.widget.RadioGroup codG = radios(box, "Kódolás", new String[]{
+                "HEVC / H.265 (kisebb fájl, jobb minőség)", "H.264 (mindenhol lejátszható)"}, prefs.getInt("r_cod", 0));
+        android.widget.RadioGroup spdG = radios(box, "Sebesség", SPEED_NAMES, 0);
+        android.widget.RadioGroup qG = radios(box, "Minőség", new String[]{"Normál", "Magas (nagyobb bitráta)"},
+                prefs.getInt("r_q", 1));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+
+        new AlertDialog.Builder(this)
+                .setTitle("Renderelés")
+                .setView(sv)
+                .setPositiveButton("Renderelés indítása", (d, w) -> {
+                    int f = sel(fmtG), fp = sel(fpsG), co = sel(codG), sp = sel(spdG), q = sel(qG);
+                    prefs.edit().putInt("r_fmt", f).putInt("r_fps", fp).putInt("r_cod", co).putInt("r_q", q).apply();
+                    startRender(f, FPS[fp], co == 0, SPEED_VALUES[sp], q == 1);
+                })
+                .setNegativeButton("Mégse", null)
+                .show();
+    }
+
+    private void startRender(int fmtIdx, float fps, boolean hevc, float speed, boolean high) {
+        Exporter.Settings s = new Exporter.Settings();
+        s.width = DIMS[fmtIdx][0];
+        s.height = DIMS[fmtIdx][1];
+        s.equirect = fmtIdx >= 4;
+        s.fps = fps;
+        s.speed = speed;
+        s.hevc = hevc;
+        double br = DIMS[fmtIdx][2] * 1e6 * (fps > 30 ? 1.5 : 1) * (hevc ? 0.7 : 1) * (high ? 1.6 : 1);
+        s.bitrate = (int) Math.min(br, 400e6);
+        s.audio = true;
+        s.yaw = renderer.gyro ? renderer.viewYaw : renderer.yawDeg;
+        s.pitch = renderer.gyro ? renderer.viewPitch : renderer.pitchDeg;
+        s.fov = renderer.fovDeg;
+        s.planet = renderer.planet;
+
+        String err = Exporter.checkEncoder(hevc, s.width, s.height, fps);
+        if (err != null) {
+            new AlertDialog.Builder(this).setTitle("Ez a beállítás nem megy")
+                    .setMessage(err + "\n\nVálassz kisebb felbontást, 30 fps-t vagy a másik kódolást.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        if (renderer.mode == PanoRenderer.MODE_FLAT && s.equirect) {
+            Toast.makeText(this, "Lapos videóból nem készíthető 360°-os kimenet", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Stitch.Params lens = new Stitch.Params();
+        lens.mode = renderer.mode;
+        lens.videoAspect = renderer.videoAspect;
+        lens.lensFovDeg = renderer.lensFovDeg;
+        lens.circleScale = renderer.circleScale;
+        lens.blendDeg = renderer.blendDeg;
+        lens.frontRollDeg = renderer.frontRollDeg;
+        lens.backRollDeg = renderer.backRollDeg;
+        lens.swapLenses = renderer.swapLenses;
+
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
+        }
+        String title = fileName + " → " + FORMATS[fmtIdx].split(" – ")[0] + " " + s.width + "×" + s.height;
+        saveEdit();
+        RenderService.enqueue(this, title, currentUri, edit, lens, s);
+        Toast.makeText(this, "Renderelés elindítva – a háttérben fut, értesítésben látod a haladást",
+                Toast.LENGTH_LONG).show();
+    }
+
+    /** Renderelés közben a lejátszó elengedi a dekódereket (a renderelőnek kellenek), utána visszatér. */
+    private void handleRenderBusy() {
+        boolean busy = RenderService.busy();
+        if (busy && player != null) {
+            resumePosUs = player.positionUs();
+            pausedForRender = true;
+            releasePlayer();
+            hintText.setText("Renderelés folyamatban…\n\nA „Renderelések” gombnál látod a haladást.\n" +
+                    "Kiléphetsz az appból, a háttérben tovább fut.");
+            hintText.setVisibility(View.VISIBLE);
+        } else if (!busy && pausedForRender) {
+            pausedForRender = false;
+            if (currentUri != null && surfaces != null) openUri(currentUri, resumePosUs, false);
+        }
+    }
+
+    private void showRenders() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box, new ViewGroup.LayoutParams(-1, -2));
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Renderelések")
+                .setView(sv)
+                .setPositiveButton("Bezárás", null)
+                .setNeutralButton("Készek törlése a listából", (d, w) -> RenderService.clearFinished())
+                .create();
+        Runnable[] refresh = new Runnable[1];
+        refresh[0] = () -> {
+            box.removeAllViews();
+            java.util.List<RenderService.Job> jobs = RenderService.jobs();
+            if (jobs.isEmpty()) {
+                TextView t = new TextView(this);
+                t.setText("Még nincs renderelés. Szerkesztés → ▶ Renderelés.");
+                box.addView(t);
+            }
+            for (RenderService.Job j : jobs) {
+                TextView t = new TextView(this);
+                t.setTextSize(14);
+                t.setPadding(0, dp(8), 0, dp(2));
+                String st;
+                switch (j.state) {
+                    case WAITING: st = "várakozik"; break;
+                    case RUNNING: {
+                        st = Math.round(j.progress * 100) + "%";
+                        long el = System.currentTimeMillis() - j.startedMs;
+                        if (j.progress > 0.02f) {
+                            long left = (long) (el / j.progress - el);
+                            st += ", még kb. " + fmt(left * 1000);
+                        }
+                        break;
+                    }
+                    case DONE: st = "kész (" + fmt((j.finishedMs - j.startedMs) * 1000) + " alatt)"; break;
+                    case CANCELLED: st = "megszakítva"; break;
+                    default: st = "hiba";
+                }
+                t.setText(j.title + "\n" + st + (j.message.isEmpty() ? "" : "\n" + j.message));
+                box.addView(t);
+                LinearLayout row = new LinearLayout(this);
+                if (j.state == RenderService.State.RUNNING || j.state == RenderService.State.WAITING) {
+                    android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null,
+                            android.R.attr.progressBarStyleHorizontal);
+                    pb.setMax(1000);
+                    pb.setProgress(Math.round(j.progress * 1000));
+                    box.addView(pb, new LinearLayout.LayoutParams(-1, -2));
+                    row.addView(dlgButton("Megszakítás", v -> j.cancel.set(true)));
+                } else if (j.state == RenderService.State.DONE && j.output != null) {
+                    row.addView(dlgButton("Lejátszás", v -> {
+                        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(j.output, "video/mp4")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        try { startActivity(i); } catch (Exception ignored) { }
+                    }));
+                    row.addView(dlgButton("Megosztás", v -> {
+                        Intent i = new Intent(Intent.ACTION_SEND).setType("video/mp4")
+                                .putExtra(Intent.EXTRA_STREAM, j.output)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(i, "Megosztás"));
+                    }));
+                }
+                box.addView(row);
+            }
+            if (dlg.isShowing()) ui.postDelayed(refresh[0], 700);
+        };
+        dlg.setOnShowListener(d -> refresh[0].run());
+        dlg.setOnDismissListener(d -> ui.removeCallbacks(refresh[0]));
+        dlg.show();
+    }
+
+    private TextView dlgButton(String text, View.OnClickListener l) {
+        TextView b = new TextView(this);
+        b.setText(text);
+        b.setTextColor(0xFF4A8BFF);
+        b.setTextSize(14);
+        b.setPadding(0, dp(6), dp(20), dp(6));
+        b.setOnClickListener(l);
+        return b;
+    }
+
     // ---------- Fájl és lejátszás ----------
 
     private void openPicker() {
@@ -543,6 +942,8 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
         releasePlayer();
         currentUri = u;
         fileName = queryName(u);
+        edit = EditState.parse(prefs.getString("edit:" + u, null));
+        renderer.grade = edit.grade;
         hintText.setText("Betöltés…\n" + fileName);
         hintText.setVisibility(View.VISIBLE);
         speedBtn.setText("1×");
@@ -576,6 +977,7 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
         renderer.textureCount = p.tracks.size();
         renderer.videoAspect = (float) t.width / t.height;
         setMode(detectMode(p, t));
+        durationUs = p.durationUs;
         seekBar.setMax((int) (p.durationUs / 1000));
         durText.setText(fmt(p.durationUs));
         resetView();
@@ -653,7 +1055,17 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
+            handleRenderBusy();
             Player p = player;
+            if (p != null && editing) {
+                long pos = p.positionUs();
+                long out = edit.effectiveOut(durationUs);
+                if (p.isPlaying() && pos >= out - 20_000) {
+                    p.pause();
+                    p.seekTo(out);
+                }
+                timeline.set(durationUs, edit.inUs, out, pos, edit.keys());
+            }
             if (p != null) {
                 long pos = p.positionUs();
                 if (!userSeeking) {
@@ -663,7 +1075,7 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
                 playBtn.setText(p.isPlaying() ? "⏸" : "▶");
                 if (showInfo) infoText.setText(describe(p));
             }
-            ui.postDelayed(this, 250);
+            ui.postDelayed(this, editing ? 40 : 250);
         }
     };
 
@@ -686,6 +1098,10 @@ public class MainActivity extends Activity implements Player.Listener, SensorEve
                 refreshHz, renderer.renderFps, renderer.supersample ? "4×" : "ki"));
         sb.append("Sebesség: ").append(fmtSpeed(p.speed()))
                 .append(gyroOn ? ", giroszkóp" : "").append('\n');
+        if (editing || !edit.keys().isEmpty()) {
+            sb.append("Szerkesztés: ").append(fmt(edit.inUs)).append(" – ").append(fmt(edit.effectiveOut(p.durationUs)))
+                    .append(", ").append(edit.keys().size()).append(" kulcskocka\n");
+        }
         sb.append("Eldobott képkockák: ").append(p.droppedFrames())
                 .append(", lencse-várakozás: ").append(renderer.lensSyncWaits);
         return sb.toString();

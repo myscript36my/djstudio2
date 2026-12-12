@@ -87,9 +87,16 @@ final class Player implements VideoDecoder.Owner {
         });
     }
 
-    private void doPrepare() throws IOException {
-        MediaExtractor ex = new MediaExtractor();
+    /** A fájl sávjai: a képsávok közül a legnagyobb felbontásúak (OSV-nél a két lencse), max. kettő. */
+    static final class Probe {
+        final List<TrackInfo> tracks = new ArrayList<>();
         int audioIndex = -1;
+        long durationUs;
+    }
+
+    static Probe probe(Context ctx, Uri uri, int maxTracks) throws IOException {
+        Probe pr = new Probe();
+        MediaExtractor ex = new MediaExtractor();
         List<TrackInfo> found = new ArrayList<>();
         try {
             try (ParcelFileDescriptor pfd = ctx.getContentResolver().openFileDescriptor(uri, "r")) {
@@ -101,7 +108,7 @@ final class Player implements VideoDecoder.Owner {
                 String mime = f.getString(MediaFormat.KEY_MIME);
                 if (mime == null) continue;
                 if (f.containsKey(MediaFormat.KEY_DURATION)) {
-                    durationUs = Math.max(durationUs, f.getLong(MediaFormat.KEY_DURATION));
+                    pr.durationUs = Math.max(pr.durationUs, f.getLong(MediaFormat.KEY_DURATION));
                 }
                 if (mime.startsWith("video/")) {
                     TrackInfo t = new TrackInfo();
@@ -111,21 +118,27 @@ final class Player implements VideoDecoder.Owner {
                     t.height = f.getInteger(MediaFormat.KEY_HEIGHT);
                     t.fps = readFps(f);
                     found.add(t);
-                } else if (mime.startsWith("audio/") && audioIndex < 0) {
-                    audioIndex = i;
+                } else if (mime.startsWith("audio/") && pr.audioIndex < 0) {
+                    pr.audioIndex = i;
                 }
             }
         } finally {
             ex.release();
         }
         if (found.isEmpty()) throw new IOException("Nincs videósáv a fájlban (nem támogatott formátum?)");
-
-        // A legnagyobb felbontású sávok kellenek (az OSV-ben a két lencse), legfeljebb kettő.
         long maxPix = 0;
         for (TrackInfo t : found) maxPix = Math.max(maxPix, (long) t.width * t.height);
         for (TrackInfo t : found) {
-            if ((long) t.width * t.height == maxPix && tracks.size() < surfaces.length) tracks.add(t);
+            if ((long) t.width * t.height == maxPix && pr.tracks.size() < maxTracks) pr.tracks.add(t);
         }
+        return pr;
+    }
+
+    private void doPrepare() throws IOException {
+        Probe pr = probe(ctx, uri, surfaces.length);
+        durationUs = pr.durationUs;
+        tracks.addAll(pr.tracks);
+        int audioIndex = pr.audioIndex;
 
         for (int k = 0; k < tracks.size(); k++) {
             TrackInfo t = tracks.get(k);
@@ -160,7 +173,7 @@ final class Player implements VideoDecoder.Owner {
     }
 
     /** Hardveres dekódert keres, és megnézi, hivatalosan bírja-e a felbontást/fps-t. */
-    private static void pickDecoder(TrackInfo t, int instancesNeeded) {
+    static void pickDecoder(TrackInfo t, int instancesNeeded) {
         MediaFormat probe = MediaFormat.createVideoFormat(t.mime, t.width, t.height);
         MediaCodecInfo best = null;
         boolean bestHw = false;
