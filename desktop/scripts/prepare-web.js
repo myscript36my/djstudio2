@@ -24,7 +24,7 @@ const V = path.join(OUT, 'js', 'vendor');
 fs.mkdirSync(path.join(V, 'ort'), { recursive: true });
 fs.copyFileSync(path.join(NM, '@huggingface', 'transformers', 'dist', 'transformers.min.js'), path.join(V, 'transformers.min.js'));
 const ORT = path.join(NM, 'onnxruntime-web', 'dist');
-for (const f of fs.readdirSync(ORT)) if (/^ort-wasm-simd-threaded(\.jsep)?\.(m?js|wasm)$/.test(f)) fs.copyFileSync(path.join(ORT, f), path.join(V, 'ort', f));
+for (const f of fs.readdirSync(ORT)) if (/^ort-wasm-simd-threaded(\.(jsep|asyncify|jspi))?\.(m?js|wasm)$/.test(f)) fs.copyFileSync(path.join(ORT, f), path.join(V, 'ort', f));
 
 // PC scripts go in after the app's own scripts
 const idx = path.join(OUT, 'index.html');

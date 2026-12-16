@@ -5,6 +5,7 @@ const path = require('path'), fs = require('fs');
   const app = await _electron.launch({ executablePath: require('electron'), args: [path.join(__dirname, '..'), '--no-sandbox'], env: { ...process.env, NODE_OPTIONS: '' } });
   const w = await app.firstWindow();
   const errs = []; w.on('pageerror', e => errs.push('PAGEERR ' + e.message));
+  w.on('response', r => { if (r.status() === 404) errs.push('404: ' + r.url().slice(0, 160)); });
   w.on('console', m => { if (m.type() === 'error' && !/vibrate|ALSA/.test(m.text())) { if (!/status of 502/.test(m.text())) errs.push('console: ' + m.text().slice(0, 200)); } });
   await w.waitForFunction(() => window.UI && window.AI && window.Core, null, { timeout: 30000 });
   await w.waitForTimeout(1500);

@@ -1,10 +1,10 @@
 /* DJ Studio PC – Hungarian voice commands without Google: a drop-in window.SpeechRecognition that records
  * one command from the microphone and transcribes it with OpenAI Whisper running locally (transformers.js +
- * ONNX Runtime WebAssembly). The model (~80 MB) is downloaded from Hugging Face on first use and cached.
+ * ONNX Runtime WebAssembly). The model (Whisper small, ~240 MB) is downloaded from Hugging Face on first use and cached.
  * The AI module (ai.js) uses it exactly like the browser's speech API. */
 (function () {
   if (!window.DJ_DESKTOP) return;
-  var MODEL = 'Xenova/whisper-base', pipe = null, loading = null;
+  var MODEL = 'Xenova/whisper-small', pipe = null, loading = null;
 
   function toast(m, ms) { if (window.UI && UI.toast) UI.toast(m, ms); }
   function load() {
@@ -15,7 +15,7 @@
       T.env.allowLocalModels = false;
       T.env.useBrowserCache = true;
       T.env.backends.onnx.wasm.wasmPaths = new URL('js/vendor/ort/', location.href).href;
-      T.env.backends.onnx.wasm.numThreads = window.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
+      T.env.backends.onnx.wasm.numThreads = typeof SharedArrayBuffer !== 'undefined' ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
       return T.pipeline('automatic-speech-recognition', MODEL, {
         dtype: 'q8', device: 'wasm',
         progress_callback: function (p) {

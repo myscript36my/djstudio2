@@ -32,6 +32,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-component-update'); // no background Chromium component downloads
+app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer'); // multi-threaded WebAssembly for the local voice recognition
 
 let win = null, loginWin = null, playing = false, psbId = null;
 

@@ -31,7 +31,7 @@ A teljes DJ Studio asztali gépen is fut (`desktop/`, Electron): ugyanaz az app,
 | felvétel: Letöltések/DJ Studio | ugyanígy, a gép Letöltések mappájában |
 | letöltött számok mentése: Zene/DJ Studio | a gép Zene mappájában |
 | SoundCloud-bejelentkező ablak | külön ablak a hivatalos oldallal (e-mail + jelszó) |
-| magyar hangparancs (Google) | **Whisper** a gépen futtatva – első használatkor ~80 MB modell töltődik le, utána offline |
+| magyar hangparancs (Google) | **Whisper** a gépen futtatva – első használatkor ~240 MB modell töltődik le (Whisper small, többszálú), utána offline |
 | háttérlejátszás, ébren tartás | a gép nem alszik el, amíg szól a zene; kilépés előtt rákérdez |
 | érintés | egér + **görgő** minden tekerőn/csúszkán, **billentyűk**, **fájl-behúzás** a deckre |
 

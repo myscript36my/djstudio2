@@ -417,7 +417,33 @@ var AI = (function () {
   function norm(s) {
     s = String(s || '').toLowerCase();
     try { s = s.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (e) {}
-    return s.replace(/[.,!?;:"„”]/g, ' ').replace(/\s+/g, ' ').trim();
+    s = s.replace(/[.,!?;:"„”]/g, ' ').replace(/\s+/g, ' ').trim();
+    // speech engines (Whisper on PC, sometimes Google) spell English DJ words the Hungarian way
+    return s.replace(/ksz/g, 'x').replace(/\bszt(?=[aeiou])/g, 'st').replace(/\bszink(?!ron)\w*/g, 'sync').replace(/\bdzs/g, 'j')
+      .replace(/\b(lup|lupot|lupp)\b/g, 'loop').replace(/\b(eko|ekot|ekoval|ekko)\b/g, 'echo').replace(/\b(rivorb|riverb|reverbet)\b/g, 'reverb')
+      .replace(/\b(dile|dilej|dilet)\b/g, 'delay').replace(/\b(flendzser|flenger|flendzer)\w*/g, 'flanger').replace(/\b(fezer|fejzer)\w*/g, 'phaser')
+      .replace(/\b(kju|kiu|kjut)\b/g, 'cue').replace(/\b(ple|plej)\b/g, 'play').replace(/\bef+ ?(e|i)x\b/g, 'fx').replace(/\b(mixet|mixelj)\b/g, 'keverj')
+      .replace(/\bauto ?mi\w*/g, 'automix').replace(/\bmaszter\w*/g, 'master').replace(/\b(dek|dekk|deket|dekket)\b/g, 'deck')
+      .replace(/d[ae]t(sz|s|z)k/g, 'deck').replace(/\b([abcd])e? ?-?(?=(deck|dekk|dek)\w*)/g, '$1 ').replace(/\bgrit+\w*/g, 'grid');
+  }
+  /* speech-to-text often gets one or two letters wrong („felvétát”, „vokát”, „kobos”): snap words to the command vocabulary */
+  var VOCAB = ('automix automixet felvetel felvetelt rogzites inditsd inditsa indul allitsd allitsa stop kapcsold kapcsolja ' +
+    'grid racs kezelo kezelot ellenorizd javitsd analizator elemzes kobosil svetec schranz stilus klasszikus retegzes ' +
+    'vokal vokalt enek eneket dob dobot dobokat basszus basszust dallam dallamot hangszer hangszert acapella instrumental ' +
+    'loop hurok echo reverb delay flanger phaser filter effekt effektet szinkron sync master mester keverj ' +
+    'atusztatas atmenet kovetkezo ajanlj ajanlas hangero hangosabb halkabb deck decket decken lejatszas szunet').split(' ');
+  function lev(a, b) {
+    var p = [], i, j; for (j = 0; j <= b.length; j++) p[j] = j;
+    for (i = 1; i <= a.length; i++) { var q = [i]; for (j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = q; }
+    return p[b.length];
+  }
+  function fuzzy(s) {
+    return s.split(' ').map(function (w) {
+      if (w.length < 4 || VOCAB.indexOf(w) >= 0) return w;
+      var best = null, bd = 99, bs = 1e9;
+      VOCAB.forEach(function (v) { var d = lev(w, v), sc = d * 10 + (v[0] === w[0] ? 0 : 5) + Math.abs(v.length - w.length); if (sc < bs) { bs = sc; bd = d; best = v; } });
+      return best && (bd <= 1 || (bd <= Math.floor(best.length * 0.3) && best[0] === w[0])) ? best : w;
+    }).join(' ');
   }
   function numIn(s) {
     var m = s.match(/(\d+(?:[.,]\d+)?)/); if (m) return parseFloat(m[1].replace(',', '.'));
@@ -464,7 +490,7 @@ var AI = (function () {
     if (/\b(cue|elejere|elejerol|ugorj vissza)\b/.test(s)) { if (D.playing) D.pause(); D.seek(D.cue); return done(L + ' CUE'); }
     if (/(stop|allj|allitsd|megall|szunet|pause|elhallgat|alljon)/.test(s)) { if (D.playing || D.special) D.pause(); return done(L + ' megállítva'); }
     if (/(indit|indul|play|lejatsz|start|mehet|szolj|jatszd|kezd)/.test(s)) { if (!D.buf) return done('a ' + L + ' deck üres'); E.resume(); if (!D.playing) D.play(); return done(L + ' indul'); }
-    if (/grid|racs/.test(s)) { if (/(ellenoriz|javit|check)/.test(s)) { var vr = window.GridLib && GridLib.verify(D, { fix: true }); return done(vr ? vr.msg : 'nincs szám a ' + L + ' decken'); } if (window.GridLib) GridLib.open(); return done('grid-kezelő'); }
+    if (/grid|racs|\bkezelo/.test(s)) { if (/(ellenoriz|javit|check)/.test(s)) { var vr = window.GridLib && GridLib.verify(D, { fix: true }); return done(vr ? vr.msg : 'nincs szám a ' + L + ' decken'); } if (window.GridLib) GridLib.open(); return done('grid-kezelő'); }
     if (/(elemz|analiz|spektrum)/.test(s)) { if (window.Analyzer) Analyzer.open(); return done('zene-analizátor'); }
     if (/(mester|master)/.test(s)) { if (D.an) E.setMaster(D); return done(L + ' MASTER'); }
     U.toast('🎤 Nem értettem: „' + raw + '” – próbáld: „B deck indul”, „ének ki”, „automix be”', 4000);
@@ -488,11 +514,16 @@ var AI = (function () {
   function onResult(list) {
     V.busy = false; syncSheet();
     if (!list || !list.length) { U.toast('🎤 Nem hallottam semmit'); return; }
-    // try the alternatives until one is understood
-    for (var i = 0; i < list.length; i++) { var s = norm(list[i]); if (s && quietTry(list[i])) return; }
+    // try the alternatives until one is understood – each first with misheard words snapped to the command vocabulary
+    var cand = []; list.forEach(function (t) { var n = norm(t), f = fuzzy(n); if (f !== n) cand.push(f); cand.push(t); });
+    for (var i = 0; i < cand.length; i++) { var s = norm(cand[i]); if (s && quietTry(cand[i], list[0])) return; }
     exec(list[0]);
   }
-  function quietTry(t) { var tst = U.toast; var hit = false; U.toast = function (m) { if (m.indexOf('Nem értettem') < 0) { hit = true; tst.apply(null, arguments); } }; try { exec(t); } finally { U.toast = tst; } return hit; }
+  function quietTry(t, heard) {
+    var tst = U.toast; var hit = false;
+    U.toast = function (m) { if (m.indexOf('Nem értettem') < 0) { hit = true; if (heard && heard !== t) m = m.replace('„' + t + '”', '„' + heard + '” (' + t + ')'); tst.apply(null, [m].concat([].slice.call(arguments, 1))); } };
+    try { exec(t); } finally { U.toast = tst; } return hit;
+  }
   function onError(code) {
     V.busy = false; syncSheet();
     var M = { 'no-speech': 'Nem hallottam semmit', 'not-allowed': 'Nincs mikrofon engedély', 'permission': 'Nincs mikrofon engedély', 'network': 'Nincs internet a hangfelismeréshez', 'unavailable': 'Nincs hangfelismerő a telefonon (Google app kell)', 'busy': 'A hangfelismerő foglalt, próbáld újra' };
