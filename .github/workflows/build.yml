@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Publish the APKs as a (pre)release with a direct download link'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -34,6 +39,14 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk DJStudio-2.7.apk
           cp zenekereso/build/outputs/apk/release/zenekereso-release.apk Zene-Kereso.apk
 
+      - name: Check APK contents
+        run: |
+          unzip -l DJStudio-2.7.apk | tee apk.txt | tail -1
+          for f in assets/www/core/djcore.wasm assets/www/js/ai.js assets/www/js/gridlib.js assets/www/js/sources.js assets/www/js/sc.js assets/www/js/analysis.js classes.dex; do
+            grep -q " $f\$" apk.txt || { echo "missing in APK: $f"; exit 1; }
+          done
+          echo "DJStudio-2.7.apk OK"; sha256sum DJStudio-2.7.apk Zene-Kereso.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: DJStudio-2.7-APK
@@ -54,3 +67,18 @@ jobs:
             DJStudio-2.7.apk
             Zene-Kereso.apk
           make_latest: true
+
+      # manual run on another branch with "release" ticked: a pre-release, so main's latest release stays as is
+      - name: Publish pre-release (manual, non-main branch)
+        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref != 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dj-studio-2.7-build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: DJ Studio 2.7 (előzetes) – build ${{ github.run_number }}
+          body: Built from ${{ github.ref_name }} @ ${{ github.sha }}.
+          prerelease: true
+          make_latest: false
+          files: |
+            DJStudio-2.7.apk
+            Zene-Kereso.apk
