@@ -80,6 +80,20 @@
     catch (x) { UI.toast('A fájlokat a 📁 Saját zene gombbal nyisd meg', 3000); }
   });
 
+  /* ---- audio output unplugged (Android: „noisy” broadcast) / window back in focus ---- */
+  var outs = -1;
+  function countOuts() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then(function (l) {
+      var n = l.filter(function (d) { return d.kind === 'audiooutput'; }).length;
+      if (outs >= 0 && n < outs && window.onAndroidEvent) window.onAndroidEvent('noisy');
+      outs = n;
+    }).catch(function () {});
+  }
+  countOuts();
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', countOuts);
+  window.addEventListener('focus', function () { if (window.Engine && Engine.resume) Engine.resume(); });
+
   /* ---- help: PC controls ---- */
   var help = document.querySelector('#help .hcols');
   if (help) {

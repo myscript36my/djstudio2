@@ -9,7 +9,7 @@
  *   permissions       Web MIDI (DDJ-1000 and other controllers), microphone (voice commands)
  */
 'use strict';
-const { app, BrowserWindow, protocol, net, session, ipcMain, powerSaveBlocker, dialog, Menu, shell } = require('electron');
+const { app, BrowserWindow, protocol, net, session, ipcMain, powerSaveBlocker, powerMonitor, dialog, Menu, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -181,6 +181,10 @@ app.whenReady().then(() => {
   ses.setPermissionRequestHandler((wc, perm, cb) => cb(allow.has(perm)));
   ses.setPermissionCheckHandler((wc, perm) => allow.has(perm));
   createWindow();
+  // same events the Android app gets from its activity: wake the audio engine after sleep / screen unlock, warn on low memory
+  const androidEvent = what => { if (win && !win.isDestroyed()) win.webContents.executeJavaScript(`window.onAndroidEvent && window.onAndroidEvent('${what}')`).catch(() => {}); };
+  powerMonitor.on('resume', () => androidEvent('resume'));
+  powerMonitor.on('unlock-screen', () => androidEvent('resume'));
   if (SMOKE) runSmoke();
 });
 
