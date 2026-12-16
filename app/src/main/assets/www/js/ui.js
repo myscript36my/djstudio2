@@ -247,7 +247,10 @@ var UI = (function () {
   /* ---------- layout / scaling ---------- */
   var app = $('#app'), RW = 1000, RH = 470, WH = 96, dpr = Math.min(2, window.devicePixelRatio || 1);
   function resize() {
-    var w = window.innerWidth, h = window.innerHeight, s = w / 1000, rw = 1000, rh = h / s;
+    // phones/tablets: 1000 px wide virtual page; PC (Electron): a wider page at ~1.15× so a big monitor
+    // shows more instead of giant controls
+    var w = window.innerWidth, h = window.innerHeight, base = window.DJ_DESKTOP ? Math.max(1000, w / 1.15) : 1000;
+    var s = w / base, rw = base, rh = h / s;
     if (rh < 470) { s = h / 470; rh = 470; rw = w / s; }
     scale = s; RW = rw; RH = rh;
     app.style.width = rw + 'px'; app.style.height = rh + 'px'; app.style.transform = 'scale(' + s + ')';

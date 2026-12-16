@@ -1,0 +1,92 @@
+{
+  "name": "dj-studio",
+  "productName": "DJ Studio",
+  "version": "2.7.0",
+  "description": "DJ Studio 2.7 – PC version (Windows, Linux, macOS) of the Android DJ app",
+  "main": "main.js",
+  "author": "DJ Studio",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "prepare-web": "node scripts/prepare-web.js",
+    "start": "npm run prepare-web && electron .",
+    "smoke": "electron . --smoke-test",
+    "test": "node test/proxy.test.js",
+    "dist": "npm run prepare-web && electron-builder --publish never"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "@huggingface/transformers": "4.3.2"
+  },
+  "build": {
+    "appId": "hu.djstudio.desktop",
+    "productName": "DJ Studio",
+    "artifactName": "DJStudio-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "proxy.js",
+      "www/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "portable": {
+      "artifactName": "DJStudio-${version}-portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "DJ Studio"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Audio",
+      "icon": "build/icon.png",
+      "syncDesktopName": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.music",
+      "icon": "build/icon.png",
+      "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "DJ Studio uses the microphone for Hungarian voice commands."
+      }
+    },
+    "publish": null
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/myscript36my/Djstudio.git"
+  },
+  "desktopName": "dj-studio.desktop"
+}

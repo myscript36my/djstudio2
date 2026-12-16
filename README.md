@@ -20,6 +20,29 @@ A közös kód (keresés, letöltés, hálózat) a `shared/` mappában van, ezt 
 
 ---
 
+# DJ Studio 2.7 – PC (Windows, Linux, macOS)
+
+A teljes DJ Studio asztali gépen is fut (`desktop/`, Electron): ugyanaz az app, mint Androidon – 4 deck, MI-DJ (schranz-rétegzés, AI effektek, grid-ellenőrzés), Rust mag, STEM, Grid-kezelő, analizátor, SoundCloud (beépített profil + bejelentkezés), többforrású keresés, offline letöltés, felvétel, DDJ-1000 / MIDI.
+
+| Androidon | PC-n |
+|---|---|
+| natív hálózati út (Java) | Electron főfolyamat (`desktop/proxy.js`) – SoundCloud, Audius, Openverse, Archive.org, Jamendo CORS nélkül |
+| USB-MIDI (android.media.midi) | Web MIDI – bármely USB-s DJ-kontroller, MIDI tanítással |
+| felvétel: Letöltések/DJ Studio | ugyanígy, a gép Letöltések mappájában |
+| letöltött számok mentése: Zene/DJ Studio | a gép Zene mappájában |
+| SoundCloud-bejelentkező ablak | külön ablak a hivatalos oldallal (e-mail + jelszó) |
+| magyar hangparancs (Google) | **Whisper** a gépen futtatva – első használatkor ~80 MB modell töltődik le, utána offline |
+| háttérlejátszás, ébren tartás | a gép nem alszik el, amíg szól a zene; kilépés előtt rákérdez |
+| érintés | egér + **görgő** minden tekerőn/csúszkán, **billentyűk**, **fájl-behúzás** a deckre |
+
+**Billentyűk** (a kiválasztott decken): Space lejátszás · Tab deck váltás · 1–8 hot cue (Shift = törlés) · C cue · S sync · M master · Q kvantálás · L loop · , . loop ½ / 2× · ← → ugrás · ↑ ↓ tempó · Z X lassít/gyorsít · F Beat FX · K K-SYNC · G grid · A D crossfader · R felvétel · I MI · V hangparancs · B analizátor · N grid-kezelő · Ctrl+O fájlok · F11 teljes képernyő · Esc vissza.
+
+**Letöltés:** a GitHub Releases oldalon `DJStudio-2.7.0-win-x64.exe` (telepítő), `DJStudio-2.7.0-portable.exe` (telepítés nélkül), `DJStudio-2.7.0-linux-x86_64.AppImage`, `DJStudio-2.7.0-mac-arm64.dmg` / `-mac-x64.dmg`. A fájlok nincsenek digitálisan aláírva: Windowson „További információ → Futtatás mindenképp”, macOS-en jobb klikk → Megnyitás.
+
+**Fejlesztés:** `cd desktop && npm ci && npm start` (előtte `sh rust/build.sh`). Teszt: `npm test` (hálózati réteg), `npm run smoke` (valódi Electron indítás), `node test/e2e.electron.js` (teljes felhasználói folyamat).
+
+---
+
 # DJ Studio 2.7 – Android
 
 Érintőképernyős DJ alkalmazás telefonra és tabletre: 4 deck, jog wheel, SYNC, hot cue, loop,

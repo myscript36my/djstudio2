@@ -1,4 +1,4 @@
-name: DJ Studio APK
+name: DJ Studio APK + PC
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: 'Publish the APKs as a (pre)release with a direct download link'
+        description: 'Publish the APKs and PC installers as a (pre)release with direct download links'
         type: boolean
         default: false
 
@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,28 +57,107 @@ jobs:
           name: Zene-Kereso-APK
           path: Zene-Kereso.apk
 
-      - name: Publish release
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      # the Rust core for the PC builds (same wasm as in the APK)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: djcore-wasm
+          path: app/src/main/assets/www/core/djcore.wasm
+
+  pc:
+    needs: android
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win
+            name: DJStudio-PC-Windows
+          - os: ubuntu-latest
+            target: --linux AppImage
+            name: DJStudio-PC-Linux
+          - os: macos-latest
+            target: --mac dmg --x64 --arm64
+            name: DJStudio-PC-macOS
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: djcore-wasm
+          path: app/src/main/assets/www/core
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Assemble the app (Android web app + shared + Rust core + PC scripts)
+        run: npm run prepare-web && test -f www/core/djcore.wasm
+
+      - name: Unit test (network layer)
+        run: npm test
+
+      - name: Smoke test (real Electron, Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
+          xvfb-run -a npx electron . --smoke-test --no-sandbox 2>&1 | grep -E "SMOKE" | tee smoke.txt
+          grep -q "SMOKE OK" smoke.txt
+
+      - name: Build installer
+        run: npx electron-builder ${{ matrix.target }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.AppImage
+            desktop/dist/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [android, pc]
+    if: (github.ref == 'refs/heads/main' && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: List files
+        run: ls -la out && rm -f out/djcore.wasm && sha256sum out/*
+
+      - name: Publish release (main)
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: DJ Studio 2.7 + Zene Kereső – build ${{ github.run_number }}
-          files: |
-            DJStudio-2.7.apk
-            Zene-Kereso.apk
+          name: DJ Studio 2.7 (Android + PC) + Zene Kereső – build ${{ github.run_number }}
+          files: out/*
           make_latest: true
 
       # manual run on another branch with "release" ticked: a pre-release, so main's latest release stays as is
       - name: Publish pre-release (manual, non-main branch)
-        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dj-studio-2.7-build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: DJ Studio 2.7 (előzetes) – build ${{ github.run_number }}
+          name: DJ Studio 2.7 (Android + PC, előzetes) – build ${{ github.run_number }}
           body: Built from ${{ github.ref_name }} @ ${{ github.sha }}.
           prerelease: true
           make_latest: false
-          files: |
-            DJStudio-2.7.apk
-            Zene-Kereso.apk
+          files: out/*
