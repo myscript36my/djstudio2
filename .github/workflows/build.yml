@@ -47,6 +47,21 @@ jobs:
           done
           echo "DJStudio-2.7.apk OK"; sha256sum DJStudio-2.7.apk Zene-Kereso.apk
 
+      # the APK download link is live within minutes; the release job adds the PC installers to the same release later
+      - name: Publish the APKs right away
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/dj-studio-'))) || (github.event_name == 'workflow_dispatch' && inputs.release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref == 'refs/heads/main' && format('build-{0}', github.run_number) || format('dj-studio-2.7-build-{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ github.ref == 'refs/heads/main' && format('DJ Studio 2.7 (Android + PC) + Zene Kereső – build {0}', github.run_number) || format('DJ Studio 2.7 (Android + PC, előzetes) – build {0}', github.run_number) }}
+          body: Built from ${{ github.ref_name }} @ ${{ github.sha }}. The PC installers (Windows, Linux, macOS) are added when their builds finish.
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          make_latest: ${{ github.ref == 'refs/heads/main' }}
+          files: |
+            DJStudio-2.7.apk
+            Zene-Kereso.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: DJStudio-2.7-APK
@@ -129,7 +144,8 @@ jobs:
 
   release:
     needs: [android, pc]
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/dj-studio-'))) || (github.event_name == 'workflow_dispatch' && inputs.release)
+    # also when one PC build failed or never got a runner: publish whatever was built
+    if: always() && needs.android.result == 'success' && ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/dj-studio-'))) || (github.event_name == 'workflow_dispatch' && inputs.release))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
